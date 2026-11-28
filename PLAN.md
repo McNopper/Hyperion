@@ -8,25 +8,37 @@ and the release history. How the renderer works and how it is used is in [README
 
 ## Status
 
-Hyperion is at v1.0.0 and pins Aether v1.0.0 and Harmonia v1.0.0. No implementation item
-specific to Hyperion is open.
+Hyperion's published backup is v1.0.0-pre-alpha (2026-11-28). The active OpenPBR Shader
+Playground validation uses Harmonia `2adbe85486007fecdc06c59becc2c0d793326938` through a
+local dependency override; the release tag is not moved. The shared corrections are committed,
+but exact textured/coated-glass to bulk-volume caustic sampling remains open.
 
 ## Known limitations
 
 | Limitation | Detail |
 |------------|--------|
-| Specular manifold sampling covers two cases | It is verified for a planar mirror and for closed smooth glass whose interior is a pure absorber. Ordinary path tracing handles everything else: scattering media, dispersion, rough specular surfaces, chains with more than one specular vertex, and receivers that follow a diffuse bounce. Curved casters are not excluded by the code but are not validated by the fixtures. Reservoir reuse does not exist in Hyperion. |
+| Specular manifold sampling covers two cases | It is verified for a planar mirror and for closed, untextured, uncoated smooth glass whose interior is a pure absorber. Ordinary path tracing handles everything else: scattering media, dispersion, rough or textured/coated specular surfaces, chains with more than one specular vertex, and receivers that follow a diffuse bounce. Bulk-subsurface receivers are explicitly outside `smsOpaqueReceiver`. On the Shader Playground MeetMAT view, SMS local and off are bit-identical; extending it to the jar requires textured/coated casters and an unbiased volumetric suffix, not a classifier relaxation. Reservoir reuse does not exist in Hyperion. |
 | Ellipsoid emitters | An emissive analytic sphere with a non-uniform instance scale is skipped by next-event estimation with a warning. |
 | Cross-mode captures agree only up to noise | Two captures of the same animation time made by different routes (an output frame of `--sequence-frames`, and a single capture with `--frame`) use different sample indices, so their pixels differ at noise level. Repeating the same route reproduces the pixels exactly. |
 | Distance haze is a sky-blend model | The in-scattered light of a `[haze]` scene is the environment map blurred to six degrees, the sun disc included. A sun disc with a physical radiance would make everything white in its direction where haze is present. The maps in use have their sun disc clipped, so the model is right for them (Harmonia's `PLAN.md` has the number). |
 
 ## What follows next
 
-Nothing specific to Hyperion is planned. The active work of the family happens in the shared
-library and in the real-time renderer; Hyperion takes it over through the dependency pins in
-`CMakeLists.txt` and has to keep the properties of a reference renderer. The family's direction
-is to adopt new light-transport techniques in the shared estimator and BSDF wherever both
-renderers benefit, and in one renderer only where the renderers differ.
+The immediate work is the shared Shader Playground transport plan in Harmonia's `PLAN.md`.
+Hyperion's order is:
+
+1. Establish a simple exact refractive-boundary/volume-caustic oracle and an equal-time/error
+   baseline at the corrected Arnold albedo mapping. The authored jar disables fast refraction
+   shadows; 8192-spp captures still lack the full purple volume while water-only is correct.
+2. Implement the selected unbiased glass-to-volume sampling method in the shared estimator.
+   Do not add straight-through transparent shadows, emission clamps, object exceptions or a
+   larger authored radius to Hyperion. Keep `--sms-mode off` as the ordinary exact PT reference.
+3. Rerender the native four-view baseline, rerun 84/84 tests and Vulkan validation, and compare
+   Theia against the resulting EXR. The current native SSIM/MAE baseline and parity failures are
+   recorded in Harmonia's `PLAN.md`; no screenshot metric is accepted as a substitute for an
+   energy or sampling oracle.
+
+Other shared and renderer-specific work retains the following ownership.
 
 | Area | Where the work happens | What Hyperion has to keep |
 |------|------------------------|---------------------------|
