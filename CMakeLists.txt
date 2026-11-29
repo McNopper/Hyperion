@@ -258,6 +258,7 @@ set(HYPERION_ENTRY_SHADERS
     photon_miss.slang
     photon_closesthit.slang
     photon_camera_miss.slang
+    photon_camera_raygen.slang
 )
 
 # Per-band sources (AR2), bottom-up. Everything common lives in Harmonia, the

@@ -19,7 +19,7 @@ to bulk-volume caustic sampling remains open. This photon implementation lives o
 | Limitation | Detail |
 |------------|--------|
 | Specular manifold sampling covers two cases | It is verified for a planar mirror and for closed, untextured, uncoated smooth glass whose interior is a pure absorber. Ordinary path tracing handles everything else: scattering media, dispersion, rough or textured/coated specular surfaces, chains with more than one specular vertex, and receivers that follow a diffuse bounce. Bulk-subsurface receivers are explicitly outside `smsOpaqueReceiver`. On the Shader Playground MeetMAT view, SMS local and off are bit-identical; extending it to the jar requires textured/coated casters and an unbiased volumetric suffix, not a classifier relaxation. Reservoir reuse does not exist in Hyperion. |
-| Experimental volume photons | `--photon-mode volume` is an environment-only, static-scene vertical slice with resumable medium paths and deterministic storage. Separate RT pipelines restore bit-exact photon-off output, but convergence and equal-time-error acceptance remain open. Other emitter types and animated/sequence captures fail explicitly. The measured evidence remains external to the repository under `post_prealpha_photon_slice`. |
+| Experimental volume photons | `--photon-mode volume` is an environment-only, static-scene vertical slice with resumable medium paths and deterministic storage. Separate RT pipelines restore bit-exact photon-off output. Hollow-shell split controls show equal-time improvement, but shell-free performance, source coverage, and official-scene acceptance remain open. Other emitter types and animated/sequence captures fail explicitly. The measured evidence remains external to the repository under `post_prealpha_photon_slice`. |
 | Ellipsoid emitters | An emissive analytic sphere with a non-uniform instance scale is skipped by next-event estimation with a warning. |
 | Cross-mode captures agree only up to noise | Two captures of the same animation time made by different routes (an output frame of `--sequence-frames`, and a single capture with `--frame`) use different sample indices, so their pixels differ at noise level. Repeating the same route reproduces the pixels exactly. |
 | Distance haze is a sky-blend model | The in-scattered light of a `[haze]` scene is the environment map blurred to six degrees, the sun disc included. A sun disc with a physical radiance would make everything white in its direction where haze is present. The maps in use have their sun disc clipped, so the model is right for them (Harmonia's `PLAN.md` has the number). |
@@ -34,8 +34,11 @@ Hyperion's order is:
    bit-identical to baseline; matching position-fetch hit shaders also preserves the photon image
    bit-for-bit. Camera batching to 16 samples/map with 65,536 paths/map reduces equal-work inner
    RMSE from 0.35636 to 0.29986 and frame time from 9.80 s to 2.66 s. However, a time-matched
-   3400-spp ordinary PT capture has RMSE 0.02320 to the 16,384-spp oracle in 2.62 s. Photons still
-   lose decisively and are not accepted as the reference estimator.
+   3400-spp ordinary PT capture has RMSE 0.02320 to the 16,384-spp oracle in 2.62 s. Moving the
+   unique camera split to collision 96 lowers default-seed RMSE to 0.021802 in 2.807 s versus
+   0.023627 for time-matched PT3600 in 2.782 s. At seed 123, target 128 gives 0.180081 versus
+   PT3600's firefly-dominated 0.204767 at the same 2.768 s. The hollow-shell criterion now passes
+   on those controls, but the shell-free case remains slower and the feature is still experimental.
 2. Resolve photon convergence/variance and add emitters beyond the environment only through the
    same normalized source API; unsupported sources must keep failing. Do not add transparent-shadow
    shortcuts, clamps, object exceptions or an authored-radius change. Keep `--sms-mode off` and
@@ -63,7 +66,7 @@ adopted.
 
 | Measurement | Value | What it measures |
 |-------------|-------|------------------|
-| Test suites | 86 of 86 pass (current working tree) | Unit, module and integration suites of this repository |
+| Test suites | 87 of 87 pass (current working tree) | Unit, module and integration suites of this repository |
 | Parity comparison | 14 of 14 scenes pass: `mean_diff` ≤ 120, Rel-MSE ≤ 250, SSIM ≥ 0.6, luminance-histogram correlation ≥ 0.8 (320×240; Hyperion 256 samples per pixel, Theia 256 frames) | Agreement between Theia and the Hyperion reference under Harmonia's thresholds; these thresholds belong to this budget |
 | Gallery | 30 of 30 PNGs byte-identical when regenerated at 1280×720 with 64 samples per pixel | Reproducibility of a capture and stability of the rendering path |
 | Vulkan validation over the full gallery | 60 of 60 runs without a validation message or application warning | Valid Vulkan usage on every scene |

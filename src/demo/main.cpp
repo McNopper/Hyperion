@@ -70,6 +70,14 @@ int main(int argc, char* const argv[]) {
                 return 2;
             }
             demoConfig.photonCameraBatch = value;
+        } else if (consumeValue(i, argc, argv, "--photon-camera-scatter-target", value)) {
+            demoConfig.photonCameraScatterTarget = value;
+        } else if (consumeValue(i, argc, argv, "--photon-capacity", value)) {
+            if (value == 0U || (value & (value - 1U)) != 0U) {
+                harmonia::core::Logger::error("--photon-capacity must be a nonzero power of two");
+                return 2;
+            }
+            demoConfig.photonCapacity = value;
         } else if (float floatValue = 0.0F; consumeFloatValue(i, argc, argv, "--photon-radius-scale", floatValue)) {
             if (!std::isfinite(floatValue) || floatValue <= 0.0F) {
                 harmonia::core::Logger::error("--photon-radius-scale must be finite and positive");

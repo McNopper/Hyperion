@@ -59,6 +59,7 @@ struct PushConstants {
     uint  photonProgressOrSortBlock;
     uint  photonFlagsOrSortDistance; ///< camera/trace bit0=enabled; sort=distance
     PhotonPathState* photonPaths;
+    uint photonCameraScatterTarget;
 };
 
 [raypayload]

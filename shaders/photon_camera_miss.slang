@@ -14,8 +14,17 @@ void main(inout RayPayload payload)
             return;
         }
         float3 scatterPos = WorldRayOrigin() + WorldRayDirection() * payload.mediumFreeDist;
-        // Unique bidirectional split: gather the full light subpath at the first camera-side
-        // volume collision, then terminate instead of also random-walking the same path class.
+        // A later split still gathers exactly once. If the walk exits earlier, the ordinary miss
+        // below carries that shorter path; no PT fallback is added to a gathered path.
+        if (payload.photonEventIndex++ < pushConst.photonCameraScatterTarget) {
+            mediumScatterEvent(payload.throughput, payload.seed, payload.terminated,
+                payload.mediumSigmaT, payload.mediumAlbedo, payload.mediumG,
+                WorldRayOrigin(), WorldRayDirection(), payload.mediumFreeDist,
+                payload.origin, payload.direction);
+            return;
+        }
+        // Unique bidirectional split: gather the full light subpath at the selected camera-side
+        // collision, then terminate instead of also random-walking the same path class.
         float4 gathered = photonGatherVolume(pushConst.photonRecords,
             &pushConst.photonStatus.counters[0],
             min(pushConst.photonStatus.counters[kPhotonStatusStored], pushConst.photonCapacity),

@@ -230,7 +230,9 @@ bool hyperion::Application::onSceneLoaded(const harmonia::scene::SceneLoader::Sc
                                      .photonRadiusExponent = m_demoConfig.photonRadiusExponent,
                                      .photonProgressStride = m_demoConfig.photonEnabled && !config().outputFile.empty()
                                                                  ? samples.samplesPerDispatch
-                                                                 : 1U},
+                                                                 : 1U,
+                                     .photonCameraScatterTarget = m_demoConfig.photonCameraScatterTarget,
+                                     .photonCapacity = m_demoConfig.photonCapacity},
         m_shaderDir,
         &context().physicalDeviceInfo().rtProps);
     if (!tracer) {

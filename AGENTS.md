@@ -38,6 +38,8 @@ build/hyperion.exe shaderball_base                                     # interac
 | `--photon-radius-scale <f>` | `0.05` | Initial gather radius divided by the static scene bounding-sphere radius. |
 | `--photon-camera-batch <n>` | `1` | Camera samples/pixel per photon map; must divide `--spp` in captures, with radius progress advancing by N. |
 | `--photon-radius-exponent <f>` | `0.25` | Positive radius-decay exponent; `1/12` evaluates the published volppm-style schedule. |
+| `--photon-camera-scatter-target <n>` | `0` | Camera volume-collision ordinal for the unique photon gather. |
+| `--photon-capacity <n>` | `65536` | Nonzero power-of-two record capacity; count overflow and storage overflow fail. |
 
 Every other flag is parsed by Harmonia; the list is in
 [README.md, Command-line flags](README.md#command-line-flags). There is no `--offscreen` flag:

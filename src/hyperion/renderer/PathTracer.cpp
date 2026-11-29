@@ -17,7 +17,7 @@
 namespace hyperion {
 
 static_assert(sizeof(harmonia::PushConstants) <= harmonia::vulkan_init::kRequiredPushConstantsSize);
-static_assert(sizeof(hyperion::FramePushConstants) == 136);
+static_assert(sizeof(hyperion::FramePushConstants) == 144);
 
 namespace {
 struct PhotonStatusUpload {
@@ -42,6 +42,10 @@ enum class PhotonFrameStatus : std::uint32_t {
     Complete = 1,
     Failed = 2,
 };
+
+bool validPhotonCapacity(std::uint32_t count, std::uint32_t capacity) noexcept {
+    return capacity != 0U && (capacity & (capacity - 1U)) == 0U && count <= capacity;
+}
 
 struct PhotonPathStateUpload {
     sm::float3 throughput;
@@ -151,7 +155,7 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
                              const Config& config,
                              const std::filesystem::path& shaderDirectory,
                              const VkPhysicalDeviceRayTracingPipelinePropertiesKHR* rtProps) {
-    if (config.photonEmissionCount > PathTracer::kPhotonCapacity || config.photonProgressStride == 0U ||
+    if (!validPhotonCapacity(config.photonEmissionCount, config.photonCapacity) || config.photonProgressStride == 0U ||
         !std::isfinite(config.photonRadiusExponent) || config.photonRadiusExponent <= 0.0F ||
         (config.photonEmissionCount != 0U &&
          (!std::isfinite(config.photonRadiusScale) || config.photonRadiusScale <= 0.0F))) {
@@ -303,12 +307,13 @@ void hyperion::PathTracer::pushFrameConstants(VkCommandBuffer cmd,
         .photonRecords = m_photonRecords.deviceAddress(),
         .photonStatus = m_photonStatus.deviceAddress(),
         .photonEmissionCount = m_config.photonEmissionCount,
-        .photonCapacity = photons ? kPhotonCapacity : 0U,
+        .photonCapacity = photons ? m_config.photonCapacity : 0U,
         .photonRadius = radius,
         .photonMode = photonMode,
         .photonProgressOrSortBlock = photonMode == 2U ? sortBlock : m_photonProgress,
         .photonFlagsOrSortDistance = photonMode == 2U ? sortDistance : (photons ? 1U : 0U),
         .photonPaths = m_photonPaths.deviceAddress(),
+        .photonCameraScatterTarget = m_config.photonCameraScatterTarget,
     };
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(pushConstants), &pushConstants);
 }
@@ -351,7 +356,7 @@ VkResult hyperion::PathTracer::resetPhotonWork(const hyperion::Scene& scene) {
     m_photonProgress = 0;
     if (m_config.photonEmissionCount == 0U)
         return VK_SUCCESS;
-    if (m_config.photonEmissionCount > kPhotonCapacity || m_config.hasEnvMap == 0U ||
+    if (m_config.photonEmissionCount > m_config.photonCapacity || m_config.hasEnvMap == 0U ||
         m_config.envImportanceWidth == 0U || m_config.envImportanceHeight == 0U || scene.analyticLightCount() != 0U ||
         scene.hasEmission()) {
         // This slice owns environment-only transport. Other authored emitters must never vanish.
@@ -372,7 +377,7 @@ VkResult hyperion::PathTracer::resetPhotonWork(const hyperion::Scene& scene) {
     };
     const auto cameraHit = m_ctx->positionFetchSupported ? "closesthit_pf.spv" : "closesthit.spv";
     const harmonia::renderer::Pipeline::ShaderPaths cameraPaths{
-        .raygen = m_shaderDirectory / "raygen.spv",
+        .raygen = m_shaderDirectory / "photon_camera_raygen.spv",
         .closesthitTriangle = m_shaderDirectory / cameraHit,
         .closesthitSphere = m_shaderDirectory / cameraHit,
         .intersection = m_shaderDirectory / "intersection.spv",
@@ -416,7 +421,7 @@ VkResult hyperion::PathTracer::resetPhotonWork(const hyperion::Scene& scene) {
 
     auto records =
         harmonia::core::Buffer::create(*m_ctx,
-                                       VkDeviceSize{kPhotonCapacity} * 64U,
+                                       VkDeviceSize{m_config.photonCapacity} * 64U,
                                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                        VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
                                        "hyperion.photonRecords");
@@ -581,10 +586,10 @@ hyperion::PathTracer::recordPhotonSort(VkCommandBuffer cmd, const hyperion::Scen
                   VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
     m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_photonSortPipeline);
-    for (std::uint32_t block = 2U; block <= kPhotonCapacity; block <<= 1U) {
+    for (std::uint32_t block = 2U; block <= m_config.photonCapacity; block <<= 1U) {
         for (std::uint32_t distance = block >> 1U; distance != 0U; distance >>= 1U) {
             pushFrameConstants(cmd, scene, frameIndex, 2U, block, distance);
-            vkCmdDispatch(cmd, kPhotonCapacity / 64U, 1U, 1U);
+            vkCmdDispatch(cmd, m_config.photonCapacity / 64U, 1U, 1U);
             bufferBarrier(cmd,
                           m_photonRecords.handle(),
                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -616,7 +621,7 @@ void hyperion::PathTracer::setConfig(const Config& config) noexcept {
     m_photonFinalized = false;
     m_photonProgress = 0;
     if (config.smsPartitionResolution == 0 || config.smsPartitionResolution > 32 ||
-        config.photonEmissionCount > kPhotonCapacity || config.photonProgressStride == 0U ||
+        !validPhotonCapacity(config.photonEmissionCount, config.photonCapacity) || config.photonProgressStride == 0U ||
         !std::isfinite(config.photonRadiusExponent) || config.photonRadiusExponent <= 0.0F ||
         (config.photonEmissionCount != 0U &&
          (!std::isfinite(config.photonRadiusScale) || config.photonRadiusScale <= 0.0F)))

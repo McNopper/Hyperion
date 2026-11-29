@@ -161,7 +161,7 @@ class PhotonFrameFixture : public RtFixture {
         });
     }
 
-    std::vector<sm::float4> render(bool photons) {
+    std::vector<sm::float4> render(bool photons, std::uint32_t scatterTarget = 0U) {
         const auto& ctx = deviceCtx();
         hyperion::PathTracer::Config config{.samplesPerPixel = 64U,
                                             .maxDepth = 12U,
@@ -173,7 +173,8 @@ class PhotonFrameFixture : public RtFixture {
                                             .workingColorSpace =
                                                 harmonia::utils::ColorSpace::WorkingColorSpace::LinRec709,
                                             .photonEmissionCount = photons ? 16384U : 0U,
-                                            .photonRadiusScale = 0.005F};
+                                            .photonRadiusScale = 0.005F,
+                                            .photonCameraScatterTarget = scatterTarget};
         auto created =
             hyperion::PathTracer::create(ctx, kExtent, *pipeline, sbt, *descriptors, config, {}, &physInfo().rtProps);
         EXPECT_TRUE(created.has_value());
@@ -302,5 +303,16 @@ TEST_F(PhotonFrameFixture, PhotonOffIsRepeatableAndVolumeGatherProducesFiniteDis
     EXPECT_NE(photon, ordinary);
     const auto center = std::size_t{16U * kExtent.width + 16U};
     EXPECT_GT(std::max({photon[center].x, photon[center].y, photon[center].z}), 0.0F);
+}
+
+TEST_F(PhotonFrameFixture, LaterUniqueSplitProducesFiniteOutput) {
+    const auto photon = render(true, 2U);
+    ASSERT_EQ(photon.size(), std::size_t{kExtent.width} * kExtent.height);
+    for (const sm::float4 value : photon) {
+        EXPECT_TRUE(std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z));
+        EXPECT_GE(value.x, 0.0F);
+        EXPECT_GE(value.y, 0.0F);
+        EXPECT_GE(value.z, 0.0F);
+    }
 }
 } // namespace

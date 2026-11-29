@@ -39,16 +39,20 @@ struct FramePushConstants {
     std::uint32_t photonProgressOrSortBlock = 0;
     std::uint32_t photonFlagsOrSortDistance = 0;
     VkDeviceAddress photonPaths = 0;
+    std::uint32_t photonCameraScatterTarget = 0;
 };
-static_assert(sizeof(FramePushConstants) == 136);
+static_assert(sizeof(FramePushConstants) == 144);
 static_assert(offsetof(FramePushConstants, photonRecords) == 88);
 static_assert(offsetof(FramePushConstants, photonStatus) == 96);
 static_assert(offsetof(FramePushConstants, photonEmissionCount) == 104);
 static_assert(offsetof(FramePushConstants, photonMode) == 116);
 static_assert(offsetof(FramePushConstants, photonPaths) == 128);
+static_assert(offsetof(FramePushConstants, photonCameraScatterTarget) == 136);
 
 class PathTracer {
   public:
+    inline static constexpr std::uint32_t kPhotonCapacity = 1U << 16U;
+
     struct Config {
         std::uint32_t samplesPerPixel = 4;
         std::uint32_t maxDepth = 8;
@@ -81,9 +85,11 @@ class PathTracer {
         float photonRadiusExponent = 0.25F;
         /// Base-radius iterations represented by one map. One preserves the original schedule.
         std::uint32_t photonProgressStride = 1U;
+        /// Zero gathers at the first camera collision; N>0 continues N times before gathering once.
+        std::uint32_t photonCameraScatterTarget = 0;
+        /// Fixed power-of-two record domain per map. Overflow remains a hard frame failure.
+        std::uint32_t photonCapacity = kPhotonCapacity;
     };
-
-    inline static constexpr std::uint32_t kPhotonCapacity = 1U << 16U;
 
     [[nodiscard]] static std::expected<hyperion::PathTracer, VkResult>
     create(const harmonia::DeviceContext& ctx,

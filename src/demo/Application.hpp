@@ -46,6 +46,8 @@ class Application final : public harmonia::app::App,
         float photonRadiusScale = 0.05F;
         float photonRadiusExponent = 0.25F;
         std::uint32_t photonCameraBatch = 1;
+        std::uint32_t photonCameraScatterTarget = 0;
+        std::uint32_t photonCapacity = hyperion::PathTracer::kPhotonCapacity;
         std::filesystem::path shaderDir;
     };
 

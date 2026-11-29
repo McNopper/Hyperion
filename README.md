@@ -524,7 +524,7 @@ build/hyperion.exe --scene dragon_teapot --spp 256 --output ref.exr       # clea
 
 ### Command-line flags
 
-Hyperion adds eight flags to the common flags of the Harmonia host.
+Hyperion adds ten flags to the common flags of the Harmonia host.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
@@ -536,13 +536,16 @@ Hyperion adds eight flags to the common flags of the Harmonia host.
 | `--photon-radius-scale <f>` | `0.05` | Initial volume gather radius as a fraction of the scene bounding-sphere radius; finite and greater than zero. |
 | `--photon-camera-batch <n>` | `1` | Camera samples/pixel shared by one photon map. In a capture, N must divide and not exceed `--spp`; exactly the requested total samples are retained, and radius progress advances by N per map. `--photon-count` remains the actual light-path count per map. |
 | `--photon-radius-exponent <f>` | `0.25` | Positive exponent in `r_k = r_0 (k+1)^(-f)`. The published volppm-style comparison uses `1/12`; `0.25` preserves the original candidate. |
+| `--photon-camera-scatter-target <n>` | `0` | Camera volume-collision ordinal for the unique gather. Zero selects the first; earlier exits remain ordinary PT, and no path gathers more than once. |
+| `--photon-capacity <n>` | `65536` | Nonzero power-of-two photon-record capacity per map. Counts above capacity and any storage overflow fail the frame; this is a global memory/performance setting, not a scene rule. |
 
-The volume-photon path is experimental and off by default. It has not met the convergence or
-equal-time-error acceptance criteria; `PLAN.md` records the open evidence. Separate RT pipelines
-make photon-off output bit-identical to the pre-slice baseline. It must not be used as the
-ordinary-PT reference.
+The volume-photon path is experimental and off by default. Later camera-side splits meet the
+hollow-shell convergence/equal-time checks on the default and firefly-heavy seed controls, but
+shell-free performance and official-scene coverage remain unresolved; `PLAN.md` records the evidence.
+Separate RT pipelines make photon-off output bit-identical to the pre-slice baseline. This mode must
+not be used as the ordinary-PT reference.
 
-`--spp`, `--depth`, `--photon-count`, `--photon-radius-scale`, `--photon-radius-exponent` and `--photon-camera-batch` accept both `--spp 256` and `--spp=256`. A value given on the command
+`--spp`, `--depth`, `--photon-count`, `--photon-radius-scale`, `--photon-radius-exponent`, `--photon-camera-batch`, `--photon-camera-scatter-target` and `--photon-capacity` accept both `--spp 256` and `--spp=256`. A value given on the command
 line overrides the scene; otherwise the scene's values apply. An unknown argument aborts the
 start with exit code 2.
 
