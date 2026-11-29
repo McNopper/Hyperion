@@ -2,6 +2,7 @@ import rng;
 import sms_types;
 import photon_types;
 __exported import gpu_types;
+__exported import medium_state;
 
 /// Hyperion-specific per-instance GPU layout (std430, 32 bytes).
 struct GpuInstance { uint meshIndex, materialIndex, vertexOffset, indexOffset, geometryKind; float sphereRadius; uint _pad[2]; };
@@ -73,6 +74,7 @@ struct PushConstants {
     float photonEmissiveProbability;
     uint photonEmissiveCount;
     PhotonLightMedium* photonLightMedia;
+    uint* photonEmitterMediumModes;
 };
 
 [raypayload]
@@ -113,6 +115,10 @@ struct RayPayload {
     bool   photonPass    : read(closesthit, miss)  : write(caller);
     uint   photonIndex   : read(miss)              : write(caller);
     uint   photonEventIndex : read(caller, miss)   : write(caller, miss);
+    bool   photonMediumProbe : read(closesthit) : write(caller);
+    bool   photonProbeInvalid : read(caller, closesthit) : write(caller, closesthit);
+    bool   photonProbeBoundaryCheck : read(closesthit) : write(caller);
+    MediumStack photonProbeStack : read(caller, closesthit) : write(caller, closesthit);
 };
 
 /// Shadow-ray payload. `transmittance` is the running ∏(1-α) accumulated by the

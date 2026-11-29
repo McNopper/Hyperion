@@ -10,7 +10,7 @@ and the release history. How the renderer works and how it is used is in [README
 
 Hyperion's published backup is v1.0.0-pre-alpha (2026-11-28). The active OpenPBR Shader
 Playground validation uses Harmonia main through a local dependency override, currently
-`04f6d82f05083769ec8ad082949ffbe6afd5a2c3`; the release tag is not moved. Exact textured/coated-glass
+`3aba21405a2f9858617a8a3a4911c33b0ff784ee`; the release tag is not moved. Exact textured/coated-glass
 to bulk-volume caustic sampling remains open. This photon implementation lives on the
 `experimental/volume-photon` branch, not on Hyperion main, because it has not met adoption criteria.
 
@@ -19,7 +19,7 @@ to bulk-volume caustic sampling remains open. This photon implementation lives o
 | Limitation | Detail |
 |------------|--------|
 | Specular manifold sampling covers two cases | It is verified for a planar mirror and for closed, untextured, uncoated smooth glass whose interior is a pure absorber. Ordinary path tracing handles everything else: scattering media, dispersion, rough or textured/coated specular surfaces, chains with more than one specular vertex, and receivers that follow a diffuse bounce. Bulk-subsurface receivers are explicitly outside `smsOpaqueReceiver`. On the Shader Playground MeetMAT view, SMS local and off are bit-identical; extending it to the jar requires textured/coated casters and an unbiased volumetric suffix, not a classifier relaxation. Reservoir reuse does not exist in Hyperion. |
-| Experimental volume photons | `--photon-mode volume` is a static-scene vertical slice with resumable medium paths and deterministic storage. Environment, point/spot/rect/directional, constant-emissive and textured-emissive sources share explicit selection PDFs on supported fixtures. Unsupported range/sky/coated/textured-sphere/ellipsoid and nested, texture-varying or overlapping source-media cases, and animated/sequence captures, fail explicitly. The assembled MeetMAT view currently rejects three overlap findings and exports no image. Separate RT pipelines restore bit-exact photon-off output. Hollow-shell split and textured-furnace controls show equal-time improvement, but shell-free and official-scene acceptance remain open. The measured evidence remains external under `post_prealpha_photon_slice`. |
+| Experimental volume photons | `--photon-mode volume` is a static-scene vertical slice with resumable medium paths and deterministic storage. Environment, point/spot/rect/directional, constant-emissive and textured-emissive sources share explicit selection PDFs on supported fixtures. Unsupported range/sky/coated/textured-sphere/ellipsoid and nested, texture-varying or overlapping source-media cases, and animated/sequence captures, fail explicitly. The assembled MeetMAT smoke completes after per-sample TLAS source-medium classification; sources with multiple containing media still fail explicitly. Separate RT pipelines restore bit-exact photon-off output. Hollow-shell split and textured-furnace controls show equal-time improvement, but shell-free and official-scene acceptance remain open. The measured evidence remains external under `post_prealpha_photon_slice`. |
 | Ellipsoid emitters | An emissive analytic sphere with a non-uniform instance scale is skipped by next-event estimation with a warning. |
 | Cross-mode captures agree only up to noise | Two captures of the same animation time made by different routes (an output frame of `--sequence-frames`, and a single capture with `--frame`) use different sample indices, so their pixels differ at noise level. Repeating the same route reproduces the pixels exactly. |
 | Distance haze is a sky-blend model | The in-scattered light of a `[haze]` scene is the environment map blurred to six degrees, the sun disc included. A sun disc with a physical radiance would make everything white in its direction where haze is present. The maps in use have their sun disc clipped, so the model is right for them (Harmonia's `PLAN.md` has the number). |
@@ -41,9 +41,9 @@ Hyperion's order is:
    on those controls, but the shell-free case remains slower and the feature is still experimental.
 2. Resolve photon convergence/variance on mixed-source scenes. Generic source primitives cover
    environment, point/spot/rect/directional lights and constant/textured emissive geometry through
-   normalized source PDFs on supported fixtures. Implement nested/textured source-medium ownership
-   before enabling the assembled MeetMAT capture; its three overlap findings currently fail closed.
-   Do not add transparent-shadow shortcuts, clamps, object exceptions or an authored-radius change.
+   normalized source PDFs on supported fixtures. Per-sample TLAS containment resolves the assembled
+   MeetMAT overlap flags and its smoke capture completes; sources with multiple containing media still
+   fail closed. Do not add transparent-shadow shortcuts, clamps, object exceptions or an authored-radius change.
    Keep `--sms-mode off` and `--photon-mode off` as the ordinary exact PT reference.
 3. After those acceptance checks pass, rerender the native four-view baseline, rerun the full
    Hyperion suite and Vulkan validation, and compare Theia against the resulting EXR. The current
@@ -68,7 +68,7 @@ adopted.
 
 | Measurement | Value | What it measures |
 |-------------|-------|------------------|
-| Test suites | 97 of 97 pass (current working tree) | Unit, module and integration suites of this repository |
+| Test suites | 101 of 101 pass (current working tree) | Unit, module and integration suites of this repository |
 | Parity comparison | 14 of 14 scenes pass: `mean_diff` ≤ 120, Rel-MSE ≤ 250, SSIM ≥ 0.6, luminance-histogram correlation ≥ 0.8 (320×240; Hyperion 256 samples per pixel, Theia 256 frames) | Agreement between Theia and the Hyperion reference under Harmonia's thresholds; these thresholds belong to this budget |
 | Gallery | 30 of 30 PNGs byte-identical when regenerated at 1280×720 with 64 samples per pixel | Reproducibility of a capture and stability of the rendering path |
 | Vulkan validation over the full gallery | 60 of 60 runs without a validation message or application warning | Valid Vulkan usage on every scene |

@@ -30,6 +30,13 @@ void savePhotonPath(uint pathIndex, RayPayload payload, bool pending)
     if (pending) InterlockedAdd(pushConst.photonStatus.pendingPaths, 1u);
 }
 
+void resetPhotonProbeState(inout RayPayload payload) {
+    payload.photonMediumProbe = false;
+    payload.photonProbeInvalid = false;
+    payload.photonProbeBoundaryCheck = false;
+    clearMediumStack(payload.photonProbeStack);
+}
+
 bool sampleEnvironmentSource(inout RngState seed, out EnvironmentPhotonSample source)
 {
     float envPdf;
@@ -58,9 +65,12 @@ float3 photonEmitterRadiance(GpuEmissiveTriangle emitter, float2 positionSample)
     return evalOpenPbrEmission(mat, tex, uv) * evalGeometryOpacity(mat, tex, uv);
 }
 
-bool sampleScenePhoton(inout RngState seed, out EnvironmentPhotonSample source, out int mediumSource)
+bool sampleScenePhoton(inout RngState seed, out EnvironmentPhotonSample source, out int mediumSource,
+    out bool needsMediumProbe, out uint probeSourceInstance)
 {
     mediumSource = -1;
+    needsMediumProbe = false;
+    probeSourceInstance = 0xFFFFFFFFu;
     source.origin = 0.0.xxx;
     source.direction = 0.0.xxx;
     source.weight = 0.0.xxx;
@@ -91,12 +101,84 @@ bool sampleScenePhoton(inout RngState seed, out EnvironmentPhotonSample source, 
             randFloat(seed), emitterPdf);
         if (index == kPhotonInvalidIndex) return false;
         GpuEmissiveTriangle emitter = pushConst.photonEmitters[index];
+        needsMediumProbe = pushConst.photonEmitterMediumModes[index] != 0u;
+        probeSourceInstance = emitter.kind_pad.z;
         float2 positionSample = randFloat2(seed);
         float3 radiance = photonEmitterRadiance(emitter, positionSample);
         return sampleEmissivePhoton(emitter, positionSample, randFloat2(seed), radiance,
             pushConst.photonEmissiveProbability * emitterPdf, source);
     }
     return false;
+}
+
+bool probePhotonSourceMedium(inout RayPayload payload)
+{
+    float3 target = payload.origin;
+    float3 sourceDirection = payload.direction;
+    float3 center = pushConst.photonStatus.boundsCenterRadius.xyz;
+    float radius = pushConst.photonStatus.boundsCenterRadius.w;
+    float3 fromCenter = target - center;
+    float3 probeDirection = length(fromCenter) > 1.0e-6 ? normalize(fromCenter) : float3(0, 0, 1);
+    float travel = 2.0 * radius + length(fromCenter);
+    payload.origin = target - probeDirection * travel;
+    payload.direction = probeDirection;
+    payload.insideMedium = false;
+    payload.photonMediumProbe = true;
+    payload.photonProbeInvalid = false;
+    clearMediumStack(payload.photonProbeStack);
+    uint steps = 0u;
+    for (; steps < 256u; ++steps) {
+        float remaining = length(target - payload.origin);
+        if (remaining <= kNullInteractionEpsilon) break;
+        payload.passedThrough = false;
+        payload.terminated = false;
+        RayDesc ray;
+        ray.Origin = payload.origin;
+        ray.Direction = payload.direction;
+        ray.TMin = kNullInteractionEpsilon;
+        ray.TMax = max(remaining - kNullInteractionEpsilon, 0.0);
+        TraceRay(tlas, RAY_FLAG_NONE, kInstanceMaskAll, 0, 2, 0, ray, payload);
+        if (payload.photonProbeInvalid || !payload.passedThrough) break;
+    }
+    if (!payload.photonProbeInvalid) {
+        // The main walk stops before the source. Explicitly probe a small interval around it so an
+        // exactly coincident OTHER medium boundary cannot be mistaken for ambient or a single owner.
+        payload.photonProbeBoundaryCheck = true;
+        payload.origin = target - probeDirection * kNullInteractionEpsilon;
+        payload.direction = probeDirection;
+        payload.passedThrough = false;
+        payload.terminated = false;
+        RayDesc boundaryRay;
+        boundaryRay.Origin = payload.origin;
+        boundaryRay.Direction = payload.direction;
+        boundaryRay.TMin = 0.0;
+        boundaryRay.TMax = 2.0 * kNullInteractionEpsilon;
+        TraceRay(tlas, RAY_FLAG_NONE, kInstanceMaskAll, 0, 2, 0, boundaryRay, payload);
+    }
+    bool valid = !payload.photonProbeInvalid && steps < 256u && payload.photonProbeStack.depth <= 1u;
+    if (valid && payload.photonProbeStack.depth == 1u) {
+        MediumState medium = payload.photonProbeStack.current;
+        payload.mediumSigmaT = medium.sigmaT;
+        payload.mediumAlbedo = medium.albedo;
+        payload.mediumG = medium.g;
+        payload.mediumEta = medium.eta;
+        payload.insideMedium = true;
+    } else {
+        payload.mediumSigmaT = 0.0.xxx;
+        payload.mediumAlbedo = 0.0.xxx;
+        payload.mediumG = 0.0;
+        payload.mediumEta = 1.0;
+        payload.insideMedium = false;
+    }
+    payload.origin = target;
+    payload.direction = sourceDirection;
+    payload.photonMediumProbe = false;
+    payload.photonProbeInvalid = false;
+    payload.photonProbeBoundaryCheck = false;
+    payload.smsCaster = 0u;
+    payload.terminated = false;
+    payload.passedThrough = false;
+    return valid;
 }
 
 /// One light-path chunk. This deliberately uses the SAME radiance hit groups and medium events
@@ -135,12 +217,15 @@ void traceScenePhotons(bool resume)
         payload.photonPass = true;
         payload.photonIndex = pathIndex;
         payload.photonEventIndex = saved.eventIndex;
+        resetPhotonProbeState(payload);
     } else {
         RngState seed = makeRngState(hashCombine(pathIndex, pushConst.rngSeed ^ 0x9E3779B9u),
             pushConst.photonProgressOrSortBlock);
         EnvironmentPhotonSample source;
         int mediumSource;
-        if (!sampleScenePhoton(seed, source, mediumSource)) {
+        bool needsMediumProbe;
+        uint probeSourceInstance;
+        if (!sampleScenePhoton(seed, source, mediumSource, needsMediumProbe, probeSourceInstance)) {
             InterlockedAdd(pushConst.photonStatus.counters[kPhotonStatusInvalid], 1u);
             return;
         }
@@ -168,6 +253,7 @@ void traceScenePhotons(bool resume)
         payload.photonPass = true;
         payload.photonIndex = pathIndex;
         payload.photonEventIndex = 0u;
+        resetPhotonProbeState(payload);
         if (mediumSource >= 0) {
             PhotonLightMedium medium = pushConst.photonLightMedia[mediumSource];
             payload.mediumSigmaT = medium.sigmaT;
@@ -175,6 +261,13 @@ void traceScenePhotons(bool resume)
             payload.mediumG = medium.g;
             payload.mediumEta = medium.eta;
             payload.insideMedium = true;
+        }
+        if (needsMediumProbe) {
+            payload.smsCaster = probeSourceInstance;
+            if (!probePhotonSourceMedium(payload)) {
+                InterlockedAdd(pushConst.photonStatus.counters[kPhotonStatusInvalid], 1u);
+                return;
+            }
         }
     }
 

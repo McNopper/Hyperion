@@ -190,7 +190,8 @@ class PhotonFrameFixture : public RtFixture {
                                    bool environmentSource = true,
                                    std::uint32_t photonCapacity = 65536U,
                                    std::uint32_t photonEmissionCount = 16384U,
-                                   float photonRadiusScale = 0.005F) {
+                                   float photonRadiusScale = 0.005F,
+                                   bool frameFailureExpected = false) {
         const auto& ctx = deviceCtx();
         hyperion::PathTracer::Config config{.samplesPerPixel = 64U,
                                             .maxDepth = 12U,
@@ -240,7 +241,7 @@ class PhotonFrameFixture : public RtFixture {
             EXPECT_EQ(commandPool().endOneShot(*cmd), VK_SUCCESS);
             for (std::uint32_t guard = 0;; ++guard) {
                 const auto ready = tracer.frameReady();
-                EXPECT_TRUE(ready.has_value());
+                EXPECT_EQ(ready.has_value(), !frameFailureExpected);
                 if (!ready)
                     return {};
                 if (*ready)
@@ -465,6 +466,55 @@ class BoundaryPhotonFrameFixture : public PhotonFrameFixture {
     }
 };
 
+class OverlapPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        harmonia::scene::MeshData data;
+        data.vertices = {
+            harmonia::GpuVertex{.position = {0.22F, 0.16F, -0.04F}, .normal = {1.0F, 0.0F, 0.0F}, .uv = {0.0F, 0.0F}},
+            harmonia::GpuVertex{.position = {0.22F, 0.20F, 0.04F}, .normal = {1.0F, 0.0F, 0.0F}, .uv = {1.0F, 0.0F}},
+            harmonia::GpuVertex{.position = {0.22F, 0.16F, 0.04F}, .normal = {1.0F, 0.0F, 0.0F}, .uv = {0.0F, 1.0F}}};
+        data.indices = {0U, 1U, 2U};
+        const auto material = scene.addMaterial(harmonia::scene::Material::emissive({1.0F, 1.0F, 1.0F}, 1.0F));
+        const auto mesh = scene.addMesh(deviceCtx(), commandPool(), std::move(data), {}, "test.photon.aabbOverlap");
+        ASSERT_NE(mesh, std::numeric_limits<std::uint32_t>::max());
+        ASSERT_NE(scene.addInstance(mesh, {}, material), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class InteriorEmissivePhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        const auto material = scene.addMaterial(harmonia::scene::Material::emissive({1.0F, 1.0F, 1.0F}, 1.0F));
+        const auto sphere = scene.addSphereMesh(deviceCtx(), commandPool(), 0.05F, "test.photon.interiorEmitter");
+        ASSERT_NE(sphere, std::numeric_limits<std::uint32_t>::max());
+        ASSERT_NE(scene.addInstance(sphere, {}, material), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class NestedEmissivePhotonFrameFixture : public InteriorEmissivePhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        InteriorEmissivePhotonFrameFixture::populateSources();
+        harmonia::scene::Transform outer;
+        outer.scale = {2.0F, 2.0F, 2.0F};
+        ASSERT_NE(scene.addInstance(volumeMesh, outer, volumeMaterial), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class BoundaryEmissivePhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        const auto material = scene.addMaterial(harmonia::scene::Material::emissive({1.0F, 1.0F, 1.0F}, 1.0F));
+        const auto emitter = scene.addSphereMesh(deviceCtx(), commandPool(), 0.25F, "test.photon.boundaryEmitter");
+        ASSERT_NE(emitter, std::numeric_limits<std::uint32_t>::max());
+        ASSERT_NE(scene.addInstance(emitter, {}, material), std::numeric_limits<std::uint32_t>::max());
+        const auto outer = scene.addSphereMesh(deviceCtx(), commandPool(), 0.251F, "test.photon.boundaryMedium");
+        ASSERT_NE(outer, std::numeric_limits<std::uint32_t>::max());
+        ASSERT_NE(scene.addInstance(outer, {}, volumeMaterial), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
 class UnsupportedPhotonFrameFixture : public PhotonFrameFixture {
   protected:
     void populateSources() override {
@@ -611,6 +661,40 @@ TEST_F(TransmissionPhotonFrameFixture, InteriorTransmissionRecordSaturatesScatte
 TEST_F(BoundaryPhotonFrameFixture, BoundaryPointSourceFailsBeforeCapture) {
     EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 1U);
     EXPECT_TRUE(render(true, 0U, VK_ERROR_FEATURE_NOT_PRESENT).empty());
+}
+
+TEST_F(OverlapPhotonFrameFixture, AabbOverlapWithoutContainmentUsesTheAmbientSource) {
+    ASSERT_EQ(scene.photonEmissiveCount(), 1U);
+    EXPECT_EQ(scene.photonEmitterNeedsProbe(0U), 1U);
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 0U);
+    const auto photon = render(true, 0U, VK_SUCCESS, false, 262144U, 1024U, 0.05F);
+    ASSERT_EQ(photon.size(), std::size_t{kExtent.width} * kExtent.height);
+    for (const sm::float4 value : photon) {
+        EXPECT_TRUE(std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z));
+    }
+}
+
+TEST_F(InteriorEmissivePhotonFrameFixture, EmitterInsideOneMediumIsClassifiedWithoutNesting) {
+    ASSERT_EQ(scene.photonEmissiveCount(), 1U);
+    EXPECT_EQ(scene.photonEmitterNeedsProbe(0U), 1U);
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 0U);
+    const auto photon = render(true, 0U, VK_SUCCESS, false, 262144U, 1024U, 0.05F);
+    ASSERT_EQ(photon.size(), std::size_t{kExtent.width} * kExtent.height);
+    for (const sm::float4 value : photon) {
+        EXPECT_TRUE(std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z));
+    }
+}
+
+TEST_F(NestedEmissivePhotonFrameFixture, MultipleContainingMediaFailThroughFrameCompletion) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 0U);
+    const auto rejected = render(true, 0U, VK_SUCCESS, false, 262144U, 1024U, 0.05F, true);
+    EXPECT_TRUE(rejected.empty());
+}
+
+TEST_F(BoundaryEmissivePhotonFrameFixture, SourceOnAnotherMediumBoundaryFailsThroughFrameCompletion) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 0U);
+    const auto rejected = render(true, 0U, VK_SUCCESS, false, 262144U, 1024U, 0.05F, true);
+    EXPECT_TRUE(rejected.empty());
 }
 
 TEST_F(UnsupportedPhotonFrameFixture, RangeSkyTexturedSphereAndCoatedSourcesFailBeforeCapture) {

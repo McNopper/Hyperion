@@ -29,6 +29,8 @@ static_assert(sizeof(PhotonLightMedium) == 48);
 /// increment unsupportedCount; the renderer fails instead of dropping or vacuum-starting paths.
 struct PhotonSourceMediaAnalysis {
     std::vector<PhotonLightMedium> analyticMedia;
+    /// One per photonEmissive record: 0 = known ambient, 1 = run the TLAS containment probe.
+    std::vector<std::uint32_t> emitterNeedsProbe;
     std::uint32_t unsupportedCount = 0;
     std::vector<std::string> diagnostics;
 };

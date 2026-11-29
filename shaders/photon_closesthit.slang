@@ -32,6 +32,43 @@ void shadePhotonSurface(inout RayPayload payload, HitInfo hit)
     payload.passedThrough = false;
 
     float opacity = saturate(mat.opacityFlagsPad.x);
+    if (payload.photonProbeBoundaryCheck) {
+        if (hit.instanceIndex != payload.smsCaster) {
+            bool hasMedium, supported;
+            MediumState unused;
+            mediumParametersForMaterial(mat, hasMedium, supported, unused);
+            if (hasMedium) payload.photonProbeInvalid = true;
+        }
+        payload.passedThrough = false;
+        return;
+    }
+    if (payload.photonMediumProbe) {
+        bool hasMedium, supported;
+        MediumState entered;
+        mediumParametersForMaterial(mat, hasMedium, supported, entered);
+        if (hasMedium) {
+            if (!supported || opacity < 1.0) {
+                payload.photonProbeInvalid = true;
+                payload.passedThrough = false;
+                return;
+            }
+            bool changed = hit.frontFace ?
+                mediumStackPushInstance(payload.photonProbeStack, entered, hit.instanceIndex) :
+                mediumStackRemoveInstance(payload.photonProbeStack, hit.instanceIndex);
+            if (!changed) {
+                payload.photonProbeInvalid = true;
+                payload.passedThrough = false;
+                return;
+            }
+        }
+        float3 forward = normalize(WorldRayDirection());
+        payload.origin = hit.position + hit.geoNormal *
+            (dot(forward, hit.geoNormal) >= 0.0 ? kNullInteractionEpsilon : -kNullInteractionEpsilon);
+        payload.direction = forward;
+        payload.passedThrough = true;
+        return;
+    }
+
     if (randFloat(payload.seed) < (1.0 - opacity)) {
         float3 forward = -wo;
         payload.origin = hit.position + hit.geoNormal *

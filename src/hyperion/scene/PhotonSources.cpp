@@ -4,7 +4,6 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
-#include <set>
 #include <slang-math/slang-math.hpp>
 #include <string>
 #include <utility>
@@ -236,6 +235,7 @@ PhotonSourceMediaAnalysis analyzePhotonSourceMedia(const std::vector<std::unique
                                                    const std::vector<harmonia::GpuEmissiveTriangle>& photonEmitters) {
     PhotonSourceMediaAnalysis result;
     result.analyticMedia.assign(analyticLightCount, PhotonLightMedium{});
+    result.emitterNeedsProbe.assign(photonEmitters.size(), 0U);
     const auto reject = [&result](std::string reason) {
         ++result.unsupportedCount;
         result.diagnostics.push_back(std::move(reason));
@@ -308,13 +308,12 @@ PhotonSourceMediaAnalysis analyzePhotonSourceMedia(const std::vector<std::unique
         }
     }
 
-    // An emitter launches on the outward side of its own surface. Any other overlapping medium is
-    // unsupported: matching coefficients do not make a nested exit transport-equivalent.
-    std::set<std::uint32_t> rejectedInstances;
-    for (const harmonia::GpuEmissiveTriangle& emitter : photonEmitters) {
+    // AABB overlap is only a conservative query flag, never proof of nesting. The GPU probe classifies
+    // each sampled outward source point and rejects if more than one medium is active there.
+    for (std::size_t emitterIndex = 0; emitterIndex < photonEmitters.size(); ++emitterIndex) {
+        const harmonia::GpuEmissiveTriangle& emitter = photonEmitters[emitterIndex];
         const std::uint32_t instanceIndex = emitter.kind_pad.z;
-        if (!(emitter.v0_area.w > 0.0F) || instanceIndex >= instances.size() ||
-            rejectedInstances.contains(instanceIndex)) {
+        if (!(emitter.v0_area.w > 0.0F) || instanceIndex >= instances.size()) {
             continue;
         }
         harmonia::scene::Aabb emitterBounds;
@@ -330,11 +329,7 @@ PhotonSourceMediaAnalysis analyzePhotonSourceMedia(const std::vector<std::unique
         }
         for (const MediumSurface& surface : media) {
             if (surface.instanceIndex != instanceIndex && overlaps(emitterBounds, surface.worldBounds)) {
-                rejectedInstances.insert(instanceIndex);
-                reject("emissive instance " + std::to_string(instanceIndex) + " (material " +
-                       std::to_string(emitter.kind_pad.y) + ") overlaps medium instance " +
-                       std::to_string(surface.instanceIndex) + " (material " + std::to_string(surface.materialIndex) +
-                       ")");
+                result.emitterNeedsProbe[emitterIndex] = 1U;
                 break;
             }
         }

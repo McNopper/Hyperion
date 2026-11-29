@@ -47,8 +47,9 @@ struct FramePushConstants {
     float photonEmissiveProbability = 0.0F;
     std::uint32_t photonEmissiveCount = 0;
     VkDeviceAddress photonLightMedia = 0;
+    VkDeviceAddress photonEmitterMediumModes = 0;
 };
-static_assert(sizeof(FramePushConstants) == 184);
+static_assert(sizeof(FramePushConstants) == 192);
 static_assert(offsetof(FramePushConstants, photonRecords) == 88);
 static_assert(offsetof(FramePushConstants, photonStatus) == 96);
 static_assert(offsetof(FramePushConstants, photonEmissionCount) == 104);
@@ -60,6 +61,7 @@ static_assert(offsetof(FramePushConstants, photonEmitterCdf) == 152);
 static_assert(offsetof(FramePushConstants, photonEnvironmentProbability) == 160);
 static_assert(offsetof(FramePushConstants, photonEmissiveCount) == 172);
 static_assert(offsetof(FramePushConstants, photonLightMedia) == 176);
+static_assert(offsetof(FramePushConstants, photonEmitterMediumModes) == 184);
 
 class PathTracer {
   public:

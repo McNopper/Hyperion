@@ -301,10 +301,12 @@ Photon-record weights carry transmittance/collision-PDF correction before albedo
 `σs` once. Pending medium walks resume before sorting and camera accumulation. Raw record/path counts
 stay on the GPU; the host reads only the published completion/error pair. Dedicated light-path and
 photon-camera RT pipelines leave the ordinary camera shaders unchanged and match position-fetch
-behavior. Range-limited point/spot lights, separately represented sky lights, coated or textured
-analytic-sphere emitters, non-uniformly scaled sphere emitters, nested/texture-varying/overlapping
-source-media cases, and animated/sequence captures fail explicitly. This path remains experimental
-while its general convergence and equal-time acceptance are unresolved.
+behavior. Conservative emissive/medium AABB overlaps trigger a per-sample TLAS containment probe;
+ambient and single-medium sources proceed, while multiple containing media fail. Range-limited
+point/spot lights, separately represented sky lights, coated or textured analytic-sphere emitters,
+non-uniformly scaled sphere emitters, unsupported analytic texture-varying source media, and
+animated/sequence captures also fail explicitly. This path remains experimental while its general
+convergence and equal-time acceptance are unresolved.
 
 ### Opacity and cut-outs
 

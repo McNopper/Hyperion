@@ -83,6 +83,12 @@ class Scene : public harmonia::scene::SceneBase {
     [[nodiscard]] const harmonia::core::Buffer& photonLightMediumBuffer() const noexcept {
         return m_photonLightMediumBuffer;
     }
+    [[nodiscard]] const harmonia::core::Buffer& photonEmitterMediumModesBuffer() const noexcept {
+        return m_photonEmitterMediumModesBuffer;
+    }
+    [[nodiscard]] std::uint32_t photonEmitterNeedsProbe(std::size_t index) const {
+        return m_photonEmitterNeedsProbe[index];
+    }
     [[nodiscard]] std::int32_t photonLightMediumMaterial(std::size_t index) const {
         return m_photonLightMedia[index].materialIndex;
     }
@@ -140,7 +146,8 @@ class Scene : public harmonia::scene::SceneBase {
                               const std::vector<float>& emissiveCdf,
                               const std::vector<harmonia::GpuEmissiveTriangle>& photonEmissives,
                               const std::vector<float>& photonEmissiveCdf,
-                              const std::vector<PhotonLightMedium>& photonLightMedia);
+                              const std::vector<PhotonLightMedium>& photonLightMedia,
+                              const std::vector<std::uint32_t>& photonEmitterNeedsProbe);
 
     std::vector<MeshGpu> m_meshGpu;          ///< per-mesh GPU ranges
     std::vector<GpuInstance> m_gpuInstances; ///< per-instance GPU rows (built at build)
@@ -158,7 +165,9 @@ class Scene : public harmonia::scene::SceneBase {
     harmonia::core::Buffer m_photonEmissiveBuffer{};
     harmonia::core::Buffer m_photonEmissiveCdfBuffer{};
     harmonia::core::Buffer m_photonLightMediumBuffer{};
+    harmonia::core::Buffer m_photonEmitterMediumModesBuffer{};
     std::vector<PhotonLightMedium> m_photonLightMedia;
+    std::vector<std::uint32_t> m_photonEmitterNeedsProbe;
     std::vector<std::string> m_photonSourceDiagnostics;
     std::uint32_t m_emissiveTriangleCount = 0;
     std::uint32_t m_photonEmissiveCount = 0;

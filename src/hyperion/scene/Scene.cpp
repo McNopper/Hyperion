@@ -204,6 +204,7 @@ VkResult hyperion::Scene::buildSceneBuffers(const harmonia::DeviceContext& ctx,
     m_unsupportedPhotonSourceCount += sourceMedia.unsupportedCount;
     m_photonSourceDiagnostics = std::move(sourceMedia.diagnostics);
     m_photonLightMedia = std::move(sourceMedia.analyticMedia);
+    m_photonEmitterNeedsProbe = std::move(sourceMedia.emitterNeedsProbe);
     if (m_photonLightMedia.empty()) {
         m_photonLightMedia.emplace_back();
     }
@@ -222,7 +223,8 @@ VkResult hyperion::Scene::buildSceneBuffers(const harmonia::DeviceContext& ctx,
                             emissiveCdf,
                             photonEmissiveData.triangles,
                             photonEmissiveCdf,
-                            m_photonLightMedia);
+                            m_photonLightMedia,
+                            m_photonEmitterNeedsProbe);
 }
 
 void hyperion::Scene::buildGpuInstances() {
@@ -253,7 +255,8 @@ VkResult hyperion::Scene::uploadAllBuffers(const harmonia::DeviceContext& ctx,
                                            const std::vector<float>& emissiveCdf,
                                            const std::vector<harmonia::GpuEmissiveTriangle>& photonEmissives,
                                            const std::vector<float>& photonEmissiveCdf,
-                                           const std::vector<PhotonLightMedium>& photonLightMedia) {
+                                           const std::vector<PhotonLightMedium>& photonLightMedia,
+                                           const std::vector<std::uint32_t>& photonEmitterNeedsProbe) {
     constexpr VkBufferUsageFlags kStorageAddr =
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
@@ -382,6 +385,17 @@ VkResult hyperion::Scene::uploadAllBuffers(const harmonia::DeviceContext& ctx,
         return lightMediumBuf.error();
     }
     m_photonLightMediumBuffer = std::move(*lightMediumBuf);
+
+    auto emitterModesBuf = uploadStorageBuffer(
+        ctx,
+        pool,
+        std::as_bytes(std::span<const std::uint32_t>(photonEmitterNeedsProbe.data(), photonEmitterNeedsProbe.size())),
+        "scene.photonEmitterMediumModes",
+        kStorageAddr);
+    if (!emitterModesBuf) {
+        return emitterModesBuf.error();
+    }
+    m_photonEmitterMediumModesBuffer = std::move(*emitterModesBuf);
 
     return VK_SUCCESS;
 }
