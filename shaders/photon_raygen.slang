@@ -265,7 +265,7 @@ void traceScenePhotons(bool resume)
         if (needsMediumProbe) {
             payload.smsCaster = probeSourceInstance;
             if (!probePhotonSourceMedium(payload)) {
-                InterlockedAdd(pushConst.photonStatus.counters[kPhotonStatusInvalid], 1u);
+                InterlockedAdd(pushConst.photonStatus.sourceMediumFailures, 1u);
                 return;
             }
         }

@@ -25,7 +25,8 @@ struct PhotonStatusUpload {
     std::array<std::uint32_t, 4> counters{};
     sm::float4 boundsCenterRadius{};
     std::uint32_t pendingPaths = 0;
-    sm::uint3 _pad{};
+    std::uint32_t sourceMediumFailures = 0;
+    sm::uint2 _pad{};
     std::uint32_t frameStatus = 0;
     std::uint32_t error = 0;
     sm::uint2 _pad2{};
@@ -529,7 +530,7 @@ VkResult hyperion::PathTracer::recordPhotonTrace(VkCommandBuffer cmd,
         vkCmdFillBuffer(cmd, m_photonRecords.handle(), 0, VK_WHOLE_SIZE, 0xFFFFFFFFU);
         vkCmdFillBuffer(cmd, m_photonStatus.handle(), 0, 4U * sizeof(std::uint32_t), 0U);
         vkCmdFillBuffer(
-            cmd, m_photonStatus.handle(), offsetof(PhotonStatusUpload, pendingPaths), sizeof(std::uint32_t), 0U);
+            cmd, m_photonStatus.handle(), offsetof(PhotonStatusUpload, pendingPaths), 2U * sizeof(std::uint32_t), 0U);
     } else {
         bufferBarrier(cmd,
                       m_photonStatus.handle(),
@@ -538,7 +539,7 @@ VkResult hyperion::PathTracer::recordPhotonTrace(VkCommandBuffer cmd,
                       VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                       VK_ACCESS_2_TRANSFER_WRITE_BIT);
         vkCmdFillBuffer(
-            cmd, m_photonStatus.handle(), offsetof(PhotonStatusUpload, pendingPaths), sizeof(std::uint32_t), 0U);
+            cmd, m_photonStatus.handle(), offsetof(PhotonStatusUpload, pendingPaths), 2U * sizeof(std::uint32_t), 0U);
     }
     bufferBarrier(cmd,
                   m_photonPaths.handle(),
