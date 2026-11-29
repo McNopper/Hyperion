@@ -29,6 +29,12 @@ struct PhotonPathState {
     float mediumEta; uint3 _pad;
 };
 
+struct PhotonLightMedium {
+    float3 sigmaT; float g;
+    float3 albedo; float eta;
+    int materialIndex; uint3 _pad;
+};
+
 struct PushConstants {
     uint  frameIndex;
     uint  maxDepth;
@@ -60,6 +66,13 @@ struct PushConstants {
     uint  photonFlagsOrSortDistance; ///< camera/trace bit0=enabled; sort=distance
     PhotonPathState* photonPaths;
     uint photonCameraScatterTarget;
+    GpuEmissiveTriangle* photonEmitters;
+    float* photonEmitterCdf;
+    float photonEnvironmentProbability;
+    float photonAnalyticProbability;
+    float photonEmissiveProbability;
+    uint photonEmissiveCount;
+    PhotonLightMedium* photonLightMedia;
 };
 
 [raypayload]

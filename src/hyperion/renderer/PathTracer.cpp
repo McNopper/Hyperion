@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <slang-math/slang-math.hpp>
+#include <string>
 
 #include "harmonia/core/Logger.hpp"
 #include "harmonia/core/PipelineBinaryCache.hpp"
@@ -17,7 +18,7 @@
 namespace hyperion {
 
 static_assert(sizeof(harmonia::PushConstants) <= harmonia::vulkan_init::kRequiredPushConstantsSize);
-static_assert(sizeof(hyperion::FramePushConstants) == 144);
+static_assert(sizeof(hyperion::FramePushConstants) == 184);
 
 namespace {
 struct PhotonStatusUpload {
@@ -314,6 +315,13 @@ void hyperion::PathTracer::pushFrameConstants(VkCommandBuffer cmd,
         .photonFlagsOrSortDistance = photonMode == 2U ? sortDistance : (photons ? 1U : 0U),
         .photonPaths = m_photonPaths.deviceAddress(),
         .photonCameraScatterTarget = m_config.photonCameraScatterTarget,
+        .photonEmitters = scene.photonEmissiveBuffer().deviceAddress(),
+        .photonEmitterCdf = scene.photonEmissiveCdfBuffer().deviceAddress(),
+        .photonEnvironmentProbability = m_photonEnvironmentProbability,
+        .photonAnalyticProbability = m_photonAnalyticProbability,
+        .photonEmissiveProbability = m_photonEmissiveProbability,
+        .photonEmissiveCount = scene.photonEmissiveCount(),
+        .photonLightMedia = scene.photonLightMediumBuffer().deviceAddress(),
     };
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(pushConstants), &pushConstants);
 }
@@ -356,12 +364,25 @@ VkResult hyperion::PathTracer::resetPhotonWork(const hyperion::Scene& scene) {
     m_photonProgress = 0;
     if (m_config.photonEmissionCount == 0U)
         return VK_SUCCESS;
-    if (m_config.photonEmissionCount > m_config.photonCapacity || m_config.hasEnvMap == 0U ||
-        m_config.envImportanceWidth == 0U || m_config.envImportanceHeight == 0U || scene.analyticLightCount() != 0U ||
-        scene.hasEmission()) {
-        // This slice owns environment-only transport. Other authored emitters must never vanish.
+    const bool environment = m_config.hasEnvMap != 0U;
+    const bool analytic = scene.analyticLightCount() != 0U;
+    const bool emissive = scene.photonEmissiveCount() != 0U;
+    if (m_config.photonEmissionCount > m_config.photonCapacity || scene.unsupportedPhotonSourceCount() != 0U ||
+        (environment && (m_config.envImportanceWidth == 0U || m_config.envImportanceHeight == 0U)) ||
+        (!environment && !analytic && !emissive)) {
+        harmonia::core::Logger::error("Photon source domain is invalid or incomplete (unsupported sources: {})",
+                                      scene.unsupportedPhotonSourceCount());
+        for (const std::string& diagnostic : scene.photonSourceDiagnostics()) {
+            harmonia::core::Logger::error("Photon source: {}", diagnostic);
+        }
         return VK_ERROR_FEATURE_NOT_PRESENT;
     }
+    const float categoryCount =
+        static_cast<float>(static_cast<std::uint32_t>(environment) + static_cast<std::uint32_t>(analytic) +
+                           static_cast<std::uint32_t>(emissive));
+    m_photonEnvironmentProbability = environment ? 1.0F / categoryCount : 0.0F;
+    m_photonAnalyticProbability = analytic ? 1.0F / categoryCount : 0.0F;
+    m_photonEmissiveProbability = emissive ? 1.0F / categoryCount : 0.0F;
     if (!m_hasRtProps)
         return VK_ERROR_INITIALIZATION_FAILED;
 

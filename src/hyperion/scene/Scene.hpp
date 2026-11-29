@@ -3,8 +3,10 @@
 
 #include <volk/volk.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -18,6 +20,7 @@
 #include "harmonia/scene/Material.hpp"
 #include "harmonia/scene/SceneBase.hpp"
 #include "harmonia/scene/Texture.hpp"
+#include "hyperion/scene/PhotonSources.hpp"
 
 /// Hyperion (path tracer) per-instance GPU layout (std430, 32 bytes). The path tracer
 /// fetches triangles via an index buffer, so this carries the mesh's index/vertex
@@ -73,11 +76,29 @@ class Scene : public harmonia::scene::SceneBase {
         return m_emissiveTriangleBuffer;
     }
     [[nodiscard]] const harmonia::core::Buffer& emissiveCdfBuffer() const noexcept { return m_emissiveCdfBuffer; }
+    [[nodiscard]] const harmonia::core::Buffer& photonEmissiveBuffer() const noexcept { return m_photonEmissiveBuffer; }
+    [[nodiscard]] const harmonia::core::Buffer& photonEmissiveCdfBuffer() const noexcept {
+        return m_photonEmissiveCdfBuffer;
+    }
+    [[nodiscard]] const harmonia::core::Buffer& photonLightMediumBuffer() const noexcept {
+        return m_photonLightMediumBuffer;
+    }
+    [[nodiscard]] std::int32_t photonLightMediumMaterial(std::size_t index) const {
+        return m_photonLightMedia[index].materialIndex;
+    }
+    [[nodiscard]] const PhotonLightMedium& photonLightMediumRecord(std::size_t index) const {
+        return m_photonLightMedia[index];
+    }
     [[nodiscard]] std::uint32_t instanceCount() const noexcept {
         return static_cast<std::uint32_t>(m_instances.size());
     }
     [[nodiscard]] std::uint32_t lightCount() const noexcept { return static_cast<std::uint32_t>(m_lights.size()); }
     [[nodiscard]] std::uint32_t emissiveTriangleCount() const noexcept { return m_emissiveTriangleCount; }
+    [[nodiscard]] std::uint32_t photonEmissiveCount() const noexcept { return m_photonEmissiveCount; }
+    [[nodiscard]] std::uint32_t unsupportedPhotonSourceCount() const noexcept { return m_unsupportedPhotonSourceCount; }
+    [[nodiscard]] const std::vector<std::string>& photonSourceDiagnostics() const noexcept {
+        return m_photonSourceDiagnostics;
+    }
     /// Includes textured hit-only emitters, which intentionally have no constant NEE triangle.
     [[nodiscard]] bool hasEmission() const noexcept { return m_hasEmission; }
 
@@ -116,7 +137,10 @@ class Scene : public harmonia::scene::SceneBase {
                               const std::vector<std::uint32_t>& indices,
                               const std::vector<harmonia::GpuLight>& gpuLights,
                               const std::vector<harmonia::GpuEmissiveTriangle>& emissiveTriangles,
-                              const std::vector<float>& emissiveCdf);
+                              const std::vector<float>& emissiveCdf,
+                              const std::vector<harmonia::GpuEmissiveTriangle>& photonEmissives,
+                              const std::vector<float>& photonEmissiveCdf,
+                              const std::vector<PhotonLightMedium>& photonLightMedia);
 
     std::vector<MeshGpu> m_meshGpu;          ///< per-mesh GPU ranges
     std::vector<GpuInstance> m_gpuInstances; ///< per-instance GPU rows (built at build)
@@ -131,7 +155,14 @@ class Scene : public harmonia::scene::SceneBase {
     harmonia::core::Buffer m_lightBuffer{};
     harmonia::core::Buffer m_emissiveTriangleBuffer{};
     harmonia::core::Buffer m_emissiveCdfBuffer{};
+    harmonia::core::Buffer m_photonEmissiveBuffer{};
+    harmonia::core::Buffer m_photonEmissiveCdfBuffer{};
+    harmonia::core::Buffer m_photonLightMediumBuffer{};
+    std::vector<PhotonLightMedium> m_photonLightMedia;
+    std::vector<std::string> m_photonSourceDiagnostics;
     std::uint32_t m_emissiveTriangleCount = 0;
+    std::uint32_t m_photonEmissiveCount = 0;
+    std::uint32_t m_unsupportedPhotonSourceCount = 0;
     bool m_hasEmission = false;
 };
 } // namespace hyperion

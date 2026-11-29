@@ -40,14 +40,26 @@ struct FramePushConstants {
     std::uint32_t photonFlagsOrSortDistance = 0;
     VkDeviceAddress photonPaths = 0;
     std::uint32_t photonCameraScatterTarget = 0;
+    VkDeviceAddress photonEmitters = 0;
+    VkDeviceAddress photonEmitterCdf = 0;
+    float photonEnvironmentProbability = 0.0F;
+    float photonAnalyticProbability = 0.0F;
+    float photonEmissiveProbability = 0.0F;
+    std::uint32_t photonEmissiveCount = 0;
+    VkDeviceAddress photonLightMedia = 0;
 };
-static_assert(sizeof(FramePushConstants) == 144);
+static_assert(sizeof(FramePushConstants) == 184);
 static_assert(offsetof(FramePushConstants, photonRecords) == 88);
 static_assert(offsetof(FramePushConstants, photonStatus) == 96);
 static_assert(offsetof(FramePushConstants, photonEmissionCount) == 104);
 static_assert(offsetof(FramePushConstants, photonMode) == 116);
 static_assert(offsetof(FramePushConstants, photonPaths) == 128);
 static_assert(offsetof(FramePushConstants, photonCameraScatterTarget) == 136);
+static_assert(offsetof(FramePushConstants, photonEmitters) == 144);
+static_assert(offsetof(FramePushConstants, photonEmitterCdf) == 152);
+static_assert(offsetof(FramePushConstants, photonEnvironmentProbability) == 160);
+static_assert(offsetof(FramePushConstants, photonEmissiveCount) == 172);
+static_assert(offsetof(FramePushConstants, photonLightMedia) == 176);
 
 class PathTracer {
   public:
@@ -76,8 +88,8 @@ class PathTracer {
         /// and the height in metres at which it has fallen to 1/e. 0 = no haze.
         float hazeDensity = 0.0f;
         float hazeHeight = 0.0f;
-        /// Zero is ordinary PT. Otherwise this many environment paths are emitted per
-        /// accumulation iteration; unsupported source types fail instead of being dropped.
+        /// Zero is ordinary PT. Otherwise this many source paths are emitted per accumulation
+        /// iteration; unsupported source types/media fail instead of being dropped.
         std::uint32_t photonEmissionCount = 0;
         /// Initial gather radius relative to the static scene bounding-sphere radius.
         float photonRadiusScale = 0.05F;
@@ -169,6 +181,9 @@ class PathTracer {
     bool m_hasRtProps = false;
     std::uint32_t m_photonProgress = 0;
     float m_photonInitialRadius = 0.0F;
+    float m_photonEnvironmentProbability = 0.0F;
+    float m_photonAnalyticProbability = 0.0F;
+    float m_photonEmissiveProbability = 0.0F;
     bool m_photonReady = false;
     bool m_photonFinalized = false;
     VkStridedDeviceAddressRegionKHR m_raygen{};

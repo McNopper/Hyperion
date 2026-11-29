@@ -3,7 +3,9 @@
 #include <volk/volk.h>
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -144,21 +146,83 @@ VkResult hyperion::Scene::buildSceneBuffers(const harmonia::DeviceContext& ctx,
         gpuLights.push_back(harmonia::GpuLight{});
     }
 
-    // Build emissive triangle buffer via the shared harmonia utility.
+    // Constant-radiance NEE and photon emission deliberately have separate inventories: textured
+    // emitters remain BSDF-hit-owned in the camera estimator, but photon sources evaluate their EDF.
     harmonia::scene_rt::EmissiveData emissiveData =
         harmonia::scene_rt::buildEmissiveData(m_meshes, m_instances, m_materials, gpuMaterials);
+    harmonia::scene_rt::EmissiveData photonEmissiveData =
+        harmonia::scene_rt::buildEmissiveData(m_meshes, m_instances, m_materials, gpuMaterials, true, false);
 
     m_emissiveTriangleCount = static_cast<std::uint32_t>(emissiveData.triangles.size());
-    harmonia::core::Logger::info("hyperion::Scene: built {} emissive triangle(s) for NEE", m_emissiveTriangleCount);
+    m_photonEmissiveCount = static_cast<std::uint32_t>(photonEmissiveData.triangles.size());
+    m_unsupportedPhotonSourceCount = photonEmissiveData.unsupportedCount;
+    harmonia::core::Logger::info("hyperion::Scene: built {} emissive triangle(s) for NEE and {} for photons",
+                                 m_emissiveTriangleCount,
+                                 m_photonEmissiveCount);
     if (emissiveData.triangles.empty()) {
         emissiveData.triangles.push_back(harmonia::GpuEmissiveTriangle{}); // sentinel — keeps the binding valid
     }
+    if (photonEmissiveData.triangles.empty()) {
+        photonEmissiveData.triangles.push_back(harmonia::GpuEmissiveTriangle{});
+    }
 
-    // Power-proportional selection CDF for emissive-triangle NEE (shared helper —
-    // identical across renderers, so the NEE sampling CDF cannot drift).
+    // Range-limited point/spot sources and separately represented sky lights are outside the photon
+    // sampler's domain. Reject them when photons are enabled instead of silently losing their energy.
+    for (const harmonia::GpuEmissiveTriangle& emitter : photonEmissiveData.triangles) {
+        if (emitter.kind_pad.y >= gpuMaterials.size()) {
+            ++m_unsupportedPhotonSourceCount;
+            continue;
+        }
+        const harmonia::GpuMaterial& material = gpuMaterials[emitter.kind_pad.y];
+        if (material.coatColorWeight.w > 0.0F || material.textureIndices3.x != harmonia::kNoTexture) {
+            // Camera EDF uses direction-dependent coat transmission. Reject until photon source
+            // evaluation reconstructs the same shading/coat frames; never emit the unattenuated EDF.
+            ++m_unsupportedPhotonSourceCount;
+        }
+        if (emitter.kind_pad.x == static_cast<std::uint32_t>(harmonia::EmissiveKind::Sphere) &&
+            material.baseMetalnessDiffRough.z > 0.5F) {
+            // A rotated sphere's object-space UV normal is not available in the ray-generation
+            // shader. Never substitute an arbitrary constant UV for its textured EDF.
+            ++m_unsupportedPhotonSourceCount;
+        }
+    }
+    for (std::size_t i = 0; i < m_lights.size(); ++i) {
+        const harmonia::GpuLight& light = gpuLights[i];
+        const auto type = static_cast<harmonia::LightType>(std::bit_cast<std::uint32_t>(light.type));
+        const bool unsupportedRange = (type == harmonia::LightType::Point || type == harmonia::LightType::Spot) &&
+                                      (!std::isfinite(light.range) || light.range != 0.0F);
+        const bool unsupportedRect =
+            type == harmonia::LightType::Rect && (!(light.halfWidth > 0.0F) || !(light.halfHeight > 0.0F) ||
+                                                  !std::isfinite(light.halfWidth) || !std::isfinite(light.halfHeight));
+        if (unsupportedRange || unsupportedRect || type == harmonia::LightType::Sky) {
+            ++m_unsupportedPhotonSourceCount;
+        }
+    }
+
+    PhotonSourceMediaAnalysis sourceMedia = analyzePhotonSourceMedia(
+        m_meshes, m_instances, gpuMaterials, gpuLights, m_lights.size(), photonEmissiveData.triangles);
+    m_unsupportedPhotonSourceCount += sourceMedia.unsupportedCount;
+    m_photonSourceDiagnostics = std::move(sourceMedia.diagnostics);
+    m_photonLightMedia = std::move(sourceMedia.analyticMedia);
+    if (m_photonLightMedia.empty()) {
+        m_photonLightMedia.emplace_back();
+    }
+
+    // Power-proportional selection CDFs are shared with NEE; each inventory owns its matching CDF.
     const std::vector<float> emissiveCdf = harmonia::scene_rt::buildEmissiveCdf(emissiveData.power);
+    const std::vector<float> photonEmissiveCdf = harmonia::scene_rt::buildEmissiveCdf(photonEmissiveData.power);
 
-    return uploadAllBuffers(ctx, pool, gpuMaterials, vertices, indices, gpuLights, emissiveData.triangles, emissiveCdf);
+    return uploadAllBuffers(ctx,
+                            pool,
+                            gpuMaterials,
+                            vertices,
+                            indices,
+                            gpuLights,
+                            emissiveData.triangles,
+                            emissiveCdf,
+                            photonEmissiveData.triangles,
+                            photonEmissiveCdf,
+                            m_photonLightMedia);
 }
 
 void hyperion::Scene::buildGpuInstances() {
@@ -186,7 +250,10 @@ VkResult hyperion::Scene::uploadAllBuffers(const harmonia::DeviceContext& ctx,
                                            const std::vector<std::uint32_t>& indices,
                                            const std::vector<harmonia::GpuLight>& gpuLights,
                                            const std::vector<harmonia::GpuEmissiveTriangle>& emissiveTriangles,
-                                           const std::vector<float>& emissiveCdf) {
+                                           const std::vector<float>& emissiveCdf,
+                                           const std::vector<harmonia::GpuEmissiveTriangle>& photonEmissives,
+                                           const std::vector<float>& photonEmissiveCdf,
+                                           const std::vector<PhotonLightMedium>& photonLightMedia) {
     constexpr VkBufferUsageFlags kStorageAddr =
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
@@ -282,6 +349,39 @@ VkResult hyperion::Scene::uploadAllBuffers(const harmonia::DeviceContext& ctx,
         return emissiveCdfBuf.error();
     }
     m_emissiveCdfBuffer = std::move(*emissiveCdfBuf);
+
+    auto photonEmissiveBuf = uploadStorageBuffer(
+        ctx,
+        pool,
+        std::as_bytes(std::span<const harmonia::GpuEmissiveTriangle>(photonEmissives.data(), photonEmissives.size())),
+        "scene.photonEmissives",
+        kStorageAddr);
+    if (!photonEmissiveBuf) {
+        return photonEmissiveBuf.error();
+    }
+    m_photonEmissiveBuffer = std::move(*photonEmissiveBuf);
+
+    auto photonCdfBuf =
+        uploadStorageBuffer(ctx,
+                            pool,
+                            std::as_bytes(std::span<const float>(photonEmissiveCdf.data(), photonEmissiveCdf.size())),
+                            "scene.photonEmissiveCdf",
+                            kStorageAddr);
+    if (!photonCdfBuf) {
+        return photonCdfBuf.error();
+    }
+    m_photonEmissiveCdfBuffer = std::move(*photonCdfBuf);
+
+    auto lightMediumBuf = uploadStorageBuffer(
+        ctx,
+        pool,
+        std::as_bytes(std::span<const PhotonLightMedium>(photonLightMedia.data(), photonLightMedia.size())),
+        "scene.photonLightMedia",
+        kStorageAddr);
+    if (!lightMediumBuf) {
+        return lightMediumBuf.error();
+    }
+    m_photonLightMediumBuffer = std::move(*lightMediumBuf);
 
     return VK_SUCCESS;
 }

@@ -268,6 +268,8 @@ set(HYPERION_ENTRY_SHADERS
 # The vocabulary band (src/hyperion/ShaderPaths.hpp) is header-only — no
 # source list, an INTERFACE target below.
 set(HYPERION_scene_SOURCES
+    src/hyperion/scene/PhotonSources.cpp
+    src/hyperion/scene/PhotonSources.hpp
     src/hyperion/scene/Scene.cpp
     src/hyperion/scene/Scene.hpp
 )

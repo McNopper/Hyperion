@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <slang-math/slang-math.hpp>
+#include <span>
 #include <vector>
 
 #include "fixtures/VulkanTestFixture.hpp"
@@ -32,6 +33,29 @@ constexpr VkExtent2D kExtent{32U, 32U};
 constexpr std::uint32_t kFrames = 1U;
 constexpr std::uint32_t kEnvW = 4U;
 constexpr std::uint32_t kEnvH = 2U;
+
+std::expected<harmonia::scene::Texture, VkResult> makeEmissionTexture(const harmonia::DeviceContext& ctx,
+                                                                      const harmonia::core::CommandPool& pool) {
+    const std::array<std::byte, 4> pixels{std::byte{255U}, std::byte{128U}, std::byte{64U}, std::byte{255U}};
+    return harmonia::scene::Texture::create(ctx, pool, pixels, 1U, 1U, "test.photon.emission");
+}
+
+harmonia::scene::Material makeTexturedEmissiveMaterial(std::uint32_t textureIndex) {
+    harmonia::GpuMaterial gpu = harmonia::scene::Material::emissive({1.0F, 1.0F, 1.0F}, 2.0F).gpu();
+    gpu.baseMetalnessDiffRough.z = 1.0F;
+    gpu.textureIndices.w = textureIndex;
+    return harmonia::scene::Material::fromGpu(gpu, false);
+}
+
+harmonia::GpuMaterial makeVolumeMaterial(sm::float3 color = {0.372F, 0.274F, 0.404F}) {
+    auto gpu = harmonia::scene::Material::diffuse(sm::float3{0.0F}, 0.0F, 1.52F).gpu();
+    gpu.specularColorWeight = sm::float4{0.0F};
+    gpu.specularRoughAnisoIor = sm::float4{0.1F, 0.0F, 1.52F, 0.0F};
+    gpu.transmissionColorWeight = sm::float4{1.0F, 1.0F, 1.0F, 0.0F};
+    gpu.subsurfaceColorWeight = sm::float4{color, 1.0F};
+    gpu.subsurfaceRadiusScale = sm::float4{0.045F, 0.02021F, 0.02366F, 0.005F};
+    return gpu;
+}
 
 class PhotonFrameFixture : public RtFixture {
   protected:
@@ -96,21 +120,17 @@ class PhotonFrameFixture : public RtFixture {
         ASSERT_EQ(descriptors->updateEnvMap(ctx, environment.image.view(), environment.sampler.get()), VK_SUCCESS);
         ASSERT_EQ(descriptors->updateEnvImportance(ctx, marginalCdf, conditionalCdf), VK_SUCCESS);
 
-        auto gpu = harmonia::scene::Material::diffuse(sm::float3{0.0F}, 0.0F, 1.52F).gpu();
-        gpu.specularColorWeight = sm::float4{0.0F};
-        gpu.specularRoughAnisoIor = sm::float4{0.1F, 0.0F, 1.52F, 0.0F};
-        gpu.transmissionColorWeight = sm::float4{1.0F, 1.0F, 1.0F, 0.0F};
-        gpu.subsurfaceColorWeight = sm::float4{0.372F, 0.274F, 0.404F, 1.0F};
-        gpu.subsurfaceRadiusScale = sm::float4{0.045F, 0.02021F, 0.02366F, 0.005F};
-        const auto material = scene.addMaterial(harmonia::scene::Material::fromGpu(gpu));
-        const auto mesh =
-            scene.addMesh(ctx,
-                          commandPool(),
-                          harmonia::scene::ProceduralGeometry::makeSphere(sm::float3{0.0F}, 0.25F, 24U, 48U),
-                          {},
-                          "test.photon.volume");
-        ASSERT_NE(mesh, std::numeric_limits<std::uint32_t>::max());
-        ASSERT_NE(scene.addInstance(mesh, {}, material), std::numeric_limits<std::uint32_t>::max());
+        auto gpu = makeVolumeMaterial();
+        customizeVolumeMaterial(gpu);
+        volumeMaterial = scene.addMaterial(harmonia::scene::Material::fromGpu(gpu));
+        volumeMesh = scene.addMesh(ctx,
+                                   commandPool(),
+                                   harmonia::scene::ProceduralGeometry::makeSphere(sm::float3{0.0F}, 0.25F, 24U, 48U),
+                                   {},
+                                   "test.photon.volume");
+        ASSERT_NE(volumeMesh, std::numeric_limits<std::uint32_t>::max());
+        ASSERT_NE(scene.addInstance(volumeMesh, {}, volumeMaterial), std::numeric_limits<std::uint32_t>::max());
+        populateSources();
         ASSERT_EQ(scene.build(ctx, commandPool()), VK_SUCCESS);
         ASSERT_EQ(descriptors->updateSceneSet(ctx,
                                               scene.instanceBuffer(),
@@ -161,20 +181,30 @@ class PhotonFrameFixture : public RtFixture {
         });
     }
 
-    std::vector<sm::float4> render(bool photons, std::uint32_t scatterTarget = 0U) {
+    virtual void customizeVolumeMaterial(harmonia::GpuMaterial&) {}
+    virtual void populateSources() {}
+
+    std::vector<sm::float4> render(bool photons,
+                                   std::uint32_t scatterTarget = 0U,
+                                   VkResult expectedResult = VK_SUCCESS,
+                                   bool environmentSource = true,
+                                   std::uint32_t photonCapacity = 65536U,
+                                   std::uint32_t photonEmissionCount = 16384U,
+                                   float photonRadiusScale = 0.005F) {
         const auto& ctx = deviceCtx();
         hyperion::PathTracer::Config config{.samplesPerPixel = 64U,
                                             .maxDepth = 12U,
                                             .smsEnabled = false,
                                             .envLuminance = 1.0F,
-                                            .hasEnvMap = 1U,
-                                            .envImportanceWidth = kEnvW,
-                                            .envImportanceHeight = kEnvH,
+                                            .hasEnvMap = environmentSource ? 1U : 0U,
+                                            .envImportanceWidth = environmentSource ? kEnvW : 0U,
+                                            .envImportanceHeight = environmentSource ? kEnvH : 0U,
                                             .workingColorSpace =
                                                 harmonia::utils::ColorSpace::WorkingColorSpace::LinRec709,
-                                            .photonEmissionCount = photons ? 16384U : 0U,
-                                            .photonRadiusScale = 0.005F,
-                                            .photonCameraScatterTarget = scatterTarget};
+                                            .photonEmissionCount = photons ? photonEmissionCount : 0U,
+                                            .photonRadiusScale = photonRadiusScale,
+                                            .photonCameraScatterTarget = scatterTarget,
+                                            .photonCapacity = photonCapacity};
         auto created =
             hyperion::PathTracer::create(ctx, kExtent, *pipeline, sbt, *descriptors, config, {}, &physInfo().rtProps);
         EXPECT_TRUE(created.has_value());
@@ -203,7 +233,10 @@ class PhotonFrameFixture : public RtFixture {
                                       VK_ACCESS_2_SHADER_WRITE_BIT);
                 firstUse = false;
             }
-            EXPECT_EQ(tracer.render(*cmd, scene, camera, hdr, normal, depth, frame), VK_SUCCESS);
+            const VkResult rendered = tracer.render(*cmd, scene, camera, hdr, normal, depth, frame);
+            EXPECT_EQ(rendered, expectedResult);
+            if (rendered != VK_SUCCESS)
+                return {};
             EXPECT_EQ(commandPool().endOneShot(*cmd), VK_SUCCESS);
             for (std::uint32_t guard = 0;; ++guard) {
                 const auto ready = tracer.frameReady();
@@ -276,6 +309,8 @@ class PhotonFrameFixture : public RtFixture {
     std::unique_ptr<harmonia::renderer::Pipeline> pipeline;
     hyperion::ShaderBindingTable sbt;
     hyperion::Scene scene;
+    std::uint32_t volumeMesh = std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t volumeMaterial = std::numeric_limits<std::uint32_t>::max();
     harmonia::core::HostImageUpload environment;
     harmonia::core::Buffer marginalCdf;
     harmonia::core::Buffer conditionalCdf;
@@ -284,6 +319,184 @@ class PhotonFrameFixture : public RtFixture {
     harmonia::core::Image depth;
     harmonia::renderer::Camera camera;
     bool firstUse = true;
+};
+
+class MixedPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        auto texture = makeEmissionTexture(deviceCtx(), commandPool());
+        ASSERT_TRUE(texture.has_value());
+        const std::uint32_t textureIndex = scene.addTexture(std::move(*texture));
+        const std::uint32_t texturedMaterial = scene.addMaterial(makeTexturedEmissiveMaterial(textureIndex));
+        const std::uint32_t texturedMesh =
+            scene.addMesh(deviceCtx(),
+                          commandPool(),
+                          harmonia::scene::ProceduralGeometry::makeSphere({}, 0.1F, 8U, 16U),
+                          {},
+                          "test.photon.texturedEmitter");
+        ASSERT_NE(texturedMesh, std::numeric_limits<std::uint32_t>::max());
+        harmonia::scene::Transform texturedTransform;
+        texturedTransform.translation = {0.5F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addInstance(texturedMesh, texturedTransform, texturedMaterial),
+                  std::numeric_limits<std::uint32_t>::max());
+
+        const std::uint32_t constantMaterial =
+            scene.addMaterial(harmonia::scene::Material::emissive({1.0F, 0.8F, 0.6F}, 3.0F));
+        const std::uint32_t sphere = scene.addSphereMesh(deviceCtx(), commandPool(), 0.1F, "test.photon.sphereEmitter");
+        ASSERT_NE(sphere, std::numeric_limits<std::uint32_t>::max());
+        harmonia::scene::Transform sphereTransform;
+        sphereTransform.translation = {-0.5F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addInstance(sphere, sphereTransform, constantMaterial),
+                  std::numeric_limits<std::uint32_t>::max());
+
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 1.0F, 1.0F};
+        point->intensity = 5.0F;
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+        auto spot = std::make_unique<harmonia::scene::SpotLight>();
+        spot->position = {1.0F, 1.0F, 0.0F};
+        spot->direction = {-1.0F, -1.0F, 0.0F};
+        spot->intensity = 5.0F;
+        ASSERT_NE(scene.addLight(std::move(spot)), std::numeric_limits<std::uint32_t>::max());
+        auto rect = std::make_unique<harmonia::scene::RectLight>();
+        rect->position = {0.0F, 2.0F, 0.0F};
+        rect->direction = {0.0F, -1.0F, 0.0F};
+        rect->halfWidth = 0.25F;
+        rect->halfHeight = 0.25F;
+        rect->luminance = 2.0F;
+        ASSERT_NE(scene.addLight(std::move(rect)), std::numeric_limits<std::uint32_t>::max());
+        auto directional = std::make_unique<harmonia::scene::DirectionalLight>();
+        directional->direction = {0.0F, -1.0F, 0.0F};
+        directional->illuminance = 1.0F;
+        ASSERT_NE(scene.addLight(std::move(directional)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class InteriorPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 0.0F, 0.0F};
+        point->intensity = 20.0F;
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class ExteriorPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 0.0F, -2.0F};
+        point->intensity = 20.0F;
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class NestedMediumPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        const auto different =
+            scene.addMaterial(harmonia::scene::Material::fromGpu(makeVolumeMaterial({0.4F, 0.274F, 0.404F})));
+        ASSERT_NE(scene.addInstance(volumeMesh, {}, different), std::numeric_limits<std::uint32_t>::max());
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class EquivalentMediumPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        ASSERT_NE(scene.addInstance(volumeMesh, {}, volumeMaterial), std::numeric_limits<std::uint32_t>::max());
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class TexturedMediumPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void customizeVolumeMaterial(harmonia::GpuMaterial& material) override { material.textureIndices3.w = 0U; }
+    void populateSources() override {
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class ThinWalledPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void customizeVolumeMaterial(harmonia::GpuMaterial& material) override {
+        material.subsurfaceColorWeight.w = 0.0F;
+        material.transmissionColorWeight = sm::float4{1.0F, 1.0F, 1.0F, 1.0F};
+        material.transmissionParams.x = 0.5F;
+        material.transmissionScatter = sm::float4{0.2F, 0.2F, 0.2F, 0.0F};
+        material.opacityFlagsPad.w = 1.0F;
+    }
+    void populateSources() override {
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class TransmissionPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void customizeVolumeMaterial(harmonia::GpuMaterial& material) override {
+        material.subsurfaceColorWeight.w = 0.0F;
+        material.specularColorWeight = sm::float4{1.0F};
+        material.transmissionColorWeight = sm::float4{1.0F, 1.0F, 1.0F, 1.0F};
+        material.transmissionParams.x = 0.5F;
+        material.transmissionScatter = sm::float4{2.0F, 2.0F, 2.0F, 0.2F};
+    }
+    void populateSources() override {
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class BoundaryPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->position = {0.0F, 0.25F, 0.0F}; // exact top vertex of the closed UV sphere
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+    }
+};
+
+class UnsupportedPhotonFrameFixture : public PhotonFrameFixture {
+  protected:
+    void populateSources() override {
+        auto point = std::make_unique<harmonia::scene::PointLight>();
+        point->range = 1.0F;
+        ASSERT_NE(scene.addLight(std::move(point)), std::numeric_limits<std::uint32_t>::max());
+        ASSERT_NE(scene.addLight(std::make_unique<harmonia::scene::SkyLight>()),
+                  std::numeric_limits<std::uint32_t>::max());
+
+        auto texture = makeEmissionTexture(deviceCtx(), commandPool());
+        ASSERT_TRUE(texture.has_value());
+        const std::uint32_t textureIndex = scene.addTexture(std::move(*texture));
+        const std::uint32_t material = scene.addMaterial(makeTexturedEmissiveMaterial(textureIndex));
+        const std::uint32_t sphere =
+            scene.addSphereMesh(deviceCtx(), commandPool(), 0.1F, "test.photon.texturedSphere");
+        ASSERT_NE(sphere, std::numeric_limits<std::uint32_t>::max());
+        harmonia::scene::Transform transform;
+        transform.translation = {1.0F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addInstance(sphere, transform, material), std::numeric_limits<std::uint32_t>::max());
+
+        harmonia::scene::Material coated = harmonia::scene::Material::emissive({1.0F, 1.0F, 1.0F}, 1.0F);
+        coated.coat(1.0F);
+        const std::uint32_t coatedMaterial = scene.addMaterial(std::move(coated));
+        transform.translation = {-1.0F, 0.0F, 0.0F};
+        ASSERT_NE(scene.addInstance(sphere, transform, coatedMaterial), std::numeric_limits<std::uint32_t>::max());
+
+        harmonia::scene::Material mappedCoat = harmonia::scene::Material::emissive({1.0F, 1.0F, 1.0F}, 1.0F);
+        mappedCoat.setTextureIndex(8U, textureIndex); // scalar coat_weight stays zero; the map is authoritative
+        const std::uint32_t mappedCoatMaterial = scene.addMaterial(std::move(mappedCoat));
+        transform.translation = {-1.0F, 0.0F, 0.5F};
+        ASSERT_NE(scene.addInstance(sphere, transform, mappedCoatMaterial), std::numeric_limits<std::uint32_t>::max());
+    }
 };
 
 TEST_F(PhotonFrameFixture, PhotonOffIsRepeatableAndVolumeGatherProducesFiniteDistinctOutput) {
@@ -314,5 +527,95 @@ TEST_F(PhotonFrameFixture, LaterUniqueSplitProducesFiniteOutput) {
         EXPECT_GE(value.y, 0.0F);
         EXPECT_GE(value.z, 0.0F);
     }
+}
+
+TEST_F(MixedPhotonFrameFixture, AnalyticConstantAndTexturedSourcesRenderWithAndWithoutEnvironment) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 0U);
+    EXPECT_EQ(scene.analyticLightCount(), 4U);
+    EXPECT_EQ(scene.emissiveTriangleCount(), 1U);
+    EXPECT_GT(scene.photonEmissiveCount(), scene.emissiveTriangleCount());
+    for (const bool environmentSource : {true, false}) {
+        const auto photon = render(true, 0U, VK_SUCCESS, environmentSource);
+        ASSERT_EQ(photon.size(), std::size_t{kExtent.width} * kExtent.height);
+        for (const sm::float4 value : photon) {
+            EXPECT_TRUE(std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z));
+            EXPECT_GE(value.x, 0.0F);
+            EXPECT_GE(value.y, 0.0F);
+            EXPECT_GE(value.z, 0.0F);
+        }
+    }
+}
+
+TEST_F(ExteriorPhotonFrameFixture, ExteriorPointUsesTheAmbientMedium) {
+    ASSERT_EQ(scene.analyticLightCount(), 1U);
+    EXPECT_EQ(scene.photonLightMediumMaterial(0U), -1);
+}
+
+TEST_F(InteriorPhotonFrameFixture, InteriorPointInitializesTheVolumeBeforeTheFirstFreeFlight) {
+    ASSERT_EQ(scene.analyticLightCount(), 1U);
+    EXPECT_EQ(scene.photonLightMediumMaterial(0U), 0);
+    const hyperion::PhotonLightMedium& medium = scene.photonLightMediumRecord(0U);
+    const sm::float3 color{0.372F, 0.274F, 0.404F};
+    const sm::float3 expectedAlbedo =
+        1.0F - sm::exp(-11.43F * color + 15.38F * color * color - 13.91F * color * color * color);
+    const sm::float3 mfp{0.005F * 0.045F, 0.005F * 0.02021F, 0.005F * 0.02366F};
+    for (std::uint32_t channel = 0U; channel < 3U; ++channel) {
+        EXPECT_NEAR(medium.sigmaT[channel], 1.0F / mfp[channel], 1.0e-3F);
+        EXPECT_NEAR(medium.albedo[channel], expectedAlbedo[channel], 1.0e-6F);
+    }
+    EXPECT_FLOAT_EQ(medium.g, 0.0F);
+    EXPECT_FLOAT_EQ(medium.eta, 1.0F);
+    const auto photon = render(true, 0U, VK_SUCCESS, false, 262144U, 1024U, 0.05F);
+    ASSERT_EQ(photon.size(), std::size_t{kExtent.width} * kExtent.height);
+    // Ownership is the behavioral oracle; this unilluminated-PT scene is not an energy reference.
+    for (const sm::float4 value : photon) {
+        EXPECT_TRUE(std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z));
+    }
+}
+
+TEST_F(EquivalentMediumPhotonFrameFixture, IdenticalNestedSourceMediaStillFailBeforeCapture) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 1U);
+    EXPECT_EQ(scene.photonLightMediumMaterial(0U), -1);
+    EXPECT_TRUE(render(true, 0U, VK_ERROR_FEATURE_NOT_PRESENT).empty());
+}
+
+TEST_F(NestedMediumPhotonFrameFixture, NestedSourceMediaFailBeforeCapture) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 1U);
+    EXPECT_TRUE(render(true, 0U, VK_ERROR_FEATURE_NOT_PRESENT).empty());
+}
+
+TEST_F(TexturedMediumPhotonFrameFixture, TextureVaryingSourceMediumFailsBeforeCapture) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 1U);
+    EXPECT_TRUE(render(true, 0U, VK_ERROR_FEATURE_NOT_PRESENT).empty());
+}
+
+TEST_F(ThinWalledPhotonFrameFixture, ThinWalledTransmissionHasNoInteriorSourceMedium) {
+    ASSERT_EQ(scene.analyticLightCount(), 1U);
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 0U);
+    EXPECT_EQ(scene.photonLightMediumMaterial(0U), -1);
+}
+
+TEST_F(TransmissionPhotonFrameFixture, InteriorTransmissionRecordSaturatesScatterLikeTheShader) {
+    ASSERT_EQ(scene.analyticLightCount(), 1U);
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 0U);
+    const hyperion::PhotonLightMedium& medium = scene.photonLightMediumRecord(0U);
+    EXPECT_EQ(medium.materialIndex, 0);
+    for (std::uint32_t channel = 0U; channel < 3U; ++channel) {
+        EXPECT_NEAR(medium.sigmaT[channel], 2.0F, 1.0e-5F);
+        EXPECT_NEAR(medium.albedo[channel], 1.0F, 1.0e-6F);
+    }
+    EXPECT_NEAR(medium.g, 0.2F, 1.0e-6F);
+    EXPECT_NEAR(medium.eta, 1.52F, 1.0e-5F);
+}
+
+TEST_F(BoundaryPhotonFrameFixture, BoundaryPointSourceFailsBeforeCapture) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 1U);
+    EXPECT_TRUE(render(true, 0U, VK_ERROR_FEATURE_NOT_PRESENT).empty());
+}
+
+TEST_F(UnsupportedPhotonFrameFixture, RangeSkyTexturedSphereAndCoatedSourcesFailBeforeCapture) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 5U);
+    const auto rejected = render(true, 0U, VK_ERROR_FEATURE_NOT_PRESENT);
+    EXPECT_TRUE(rejected.empty());
 }
 } // namespace

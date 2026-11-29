@@ -292,15 +292,19 @@ altogether and receives the exact deterministic Beer–Lambert transmittance at 
 which adds no variance.
 
 An opt-in progressive volume-photon estimator (`--photon-mode volume`) traces importance-carrying
-paths from an environment through the same OpenPBR surfaces, deposits each scattering event in a
-sorted spatial hash, and gathers at the first camera-side collision before terminating that tail.
+paths through the same OpenPBR surfaces, deposits each scattering event in a sorted spatial hash,
+and gathers at the selected camera-side collision before terminating that tail. Sources include an
+importance-sampled environment, point/spot/rect/directional lights, and constant or textured emissive
+triangles/spheres. Source-category and per-emitter selection probabilities are included in each
+path's weight; textured emission is evaluated at its sampled UV with the shared OpenPBR map code.
 Photon-record weights carry transmittance/collision-PDF correction before albedo; the camera applies
 `σs` once. Pending medium walks resume before sorting and camera accumulation. Raw record/path counts
 stay on the GPU; the host reads only the published completion/error pair. Dedicated light-path and
 photon-camera RT pipelines leave the ordinary camera shaders unchanged and match position-fetch
-behavior. The supported source domain is currently a static importance-sampled environment without analytic or emissive geometry;
-other sources fail explicitly. This path remains experimental while its convergence and equal-time
-acceptance are unresolved.
+behavior. Range-limited point/spot lights, separately represented sky lights, coated or textured
+analytic-sphere emitters, non-uniformly scaled sphere emitters, nested/texture-varying/overlapping
+source-media cases, and animated/sequence captures fail explicitly. This path remains experimental
+while its general convergence and equal-time acceptance are unresolved.
 
 ### Opacity and cut-outs
 
@@ -531,17 +535,17 @@ Hyperion adds ten flags to the common flags of the Harmonia host.
 | `--spp <n>` | `samples_per_pixel` of the scene's `[render]` table; 4 when the scene sets none | Samples per pixel. In a capture, N single-sample frames are accumulated (N is the total sample count, not N frames of N samples). In the interactive window, N samples are traced per dispatch. A value below 1 is treated as 1. |
 | `--depth <n>` | `max_depth` of the scene's `[render]` table; 8 when the scene sets none | Maximum number of surface interactions per path. |
 | `--sms-mode <off\|local>` | `local` | `off` renders with ordinary path tracing only, without specular manifold sampling (the reference mode for manifold-sampling comparisons). `local` enables manifold sampling. Reservoir reuse exists only in Theia; any other value is rejected. |
-| `--photon-mode <off\|volume>` | `off` | `volume` adds progressive environment-to-volume photon gathering. The initial radius is 5% of the static scene bounding-sphere radius and iteration k uses `r_k = r_0 (k+1)^(-1/4)`. The camera gathers at its first volume collision and terminates that tail, avoiding double counting. This slice rejects animated/sequence captures and scenes with analytic or emissive-geometry sources rather than dropping their energy. |
-| `--photon-count <n>` | `4096` | Environment paths emitted per photon iteration. The fixed record capacity is 65,536; overflow and non-finite work fail the frame. Medium walks resume in bounded chunks through the frame-completion protocol before the camera is accumulated. |
+| `--photon-mode <off\|volume>` | `off` | `volume` adds progressive source-to-volume photon gathering. The initial radius is 5% of the static scene bounding-sphere radius and iteration k uses `r_k = r_0 (k+1)^(-1/4)`. The camera gathers once at its selected volume collision, avoiding double counting. Environment, analytic, constant-emissive and textured-emissive sources are sampled with explicit selection probabilities. Unsupported sources and animated/sequence captures fail rather than dropping energy. |
+| `--photon-count <n>` | `4096` | Light paths emitted per photon iteration. The default record capacity is 65,536 and is controlled by `--photon-capacity`; overflow and non-finite work fail the frame. Medium walks resume in bounded chunks through the frame-completion protocol before the camera is accumulated. |
 | `--photon-radius-scale <f>` | `0.05` | Initial volume gather radius as a fraction of the scene bounding-sphere radius; finite and greater than zero. |
 | `--photon-camera-batch <n>` | `1` | Camera samples/pixel shared by one photon map. In a capture, N must divide and not exceed `--spp`; exactly the requested total samples are retained, and radius progress advances by N per map. `--photon-count` remains the actual light-path count per map. |
-| `--photon-radius-exponent <f>` | `0.25` | Positive exponent in `r_k = r_0 (k+1)^(-f)`. The published volppm-style comparison uses `1/12`; `0.25` preserves the original candidate. |
+| `--photon-radius-exponent <f>` | `0.25` | Positive exponent in `r_k = r_0 (k+1)^(-f)`. The published volppm-style comparison uses `1 / 12`; `0.25` preserves the original candidate. |
 | `--photon-camera-scatter-target <n>` | `0` | Camera volume-collision ordinal for the unique gather. Zero selects the first; earlier exits remain ordinary PT, and no path gathers more than once. |
 | `--photon-capacity <n>` | `65536` | Nonzero power-of-two photon-record capacity per map. Counts above capacity and any storage overflow fail the frame; this is a global memory/performance setting, not a scene rule. |
 
 The volume-photon path is experimental and off by default. Later camera-side splits meet the
 hollow-shell convergence/equal-time checks on the default and firefly-heavy seed controls, but
-shell-free performance and official-scene coverage remain unresolved; `PLAN.md` records the evidence.
+shell-free performance and official-scene convergence/equal-time acceptance remain unresolved; `PLAN.md` records the evidence.
 Separate RT pipelines make photon-off output bit-identical to the pre-slice baseline. This mode must
 not be used as the ordinary-PT reference.
 

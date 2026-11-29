@@ -5,6 +5,8 @@ import env;
 import photon_types;
 import photon_map;
 import photon_source;
+import surface;
+import texsampler;
 
 /// Persist exactly the state needed by a later bounded chunk; no SMS work record is reused.
 void savePhotonPath(uint pathIndex, RayPayload payload, bool pending)
@@ -28,10 +30,79 @@ void savePhotonPath(uint pathIndex, RayPayload payload, bool pending)
     if (pending) InterlockedAdd(pushConst.photonStatus.pendingPaths, 1u);
 }
 
+bool sampleEnvironmentSource(inout RngState seed, out EnvironmentPhotonSample source)
+{
+    float envPdf;
+    float3 envDirection = sampleEnvImportance(seed, envPdf);
+    float3 radiance = evalEnvironment(envDirection, pushConst.envLuminanceScale);
+    return sampleEnvironmentPhoton(pushConst.photonStatus.boundsCenterRadius.xyz,
+        pushConst.photonStatus.boundsCenterRadius.w, envDirection, envPdf, radiance,
+        randFloat2(seed), source);
+}
+
+float3 photonEmitterRadiance(GpuEmissiveTriangle emitter, float2 positionSample)
+{
+    GpuMaterial mat = materials[emitter.kind_pad.y];
+    float2 uv = 0.0.xx;
+    if (emitter.kind_pad.x == kEmissiveTriangle) {
+        GpuInstance instance = instances[emitter.kind_pad.z];
+        uint offset = instance.indexOffset + emitter.kind_pad.w * 3u;
+        // Hyperion's global index buffer already contains scene-global vertex indices.
+        GpuVertex v0 = vertices[indices[offset]];
+        GpuVertex v1 = vertices[indices[offset + 1u]];
+        GpuVertex v2 = vertices[indices[offset + 2u]];
+        float3 bary = photonTriangleBarycentric(positionSample);
+        uv = v0.uv * bary.x + v1.uv * bary.y + v2.uv * bary.z;
+    }
+    HyperionTextureSampler tex;
+    return evalOpenPbrEmission(mat, tex, uv) * evalGeometryOpacity(mat, tex, uv);
+}
+
+bool sampleScenePhoton(inout RngState seed, out EnvironmentPhotonSample source, out int mediumSource)
+{
+    mediumSource = -1;
+    source.origin = 0.0.xxx;
+    source.direction = 0.0.xxx;
+    source.weight = 0.0.xxx;
+    // Preserve the original environment-only sample stream and arithmetic exactly.
+    if (pushConst.photonEnvironmentProbability == 1.0)
+        return sampleEnvironmentSource(seed, source);
+
+    float category = randFloat(seed);
+    if (pushConst.photonEnvironmentProbability > 0.0 && category < pushConst.photonEnvironmentProbability) {
+        if (!sampleEnvironmentSource(seed, source)) return false;
+        source.weight /= pushConst.photonEnvironmentProbability;
+        return photonValidSource(source);
+    }
+    float analyticThreshold = pushConst.photonEnvironmentProbability + pushConst.photonAnalyticProbability;
+    if (pushConst.photonAnalyticProbability > 0.0 && category < analyticThreshold) {
+        uint count = pushConst.analyticLightCount;
+        uint index = min(uint(randFloat(seed) * float(count)), count - 1u);
+        float selectionPdf = pushConst.photonAnalyticProbability / float(count);
+        mediumSource = (asuint(lights[index].typeF) == kLightDirectional ||
+                        pushConst.photonLightMedia[index].materialIndex < 0) ? -1 : int(index);
+        return sampleAnalyticPhoton(lights[index], randFloat2(seed), randFloat2(seed),
+            pushConst.photonStatus.boundsCenterRadius.xyz, pushConst.photonStatus.boundsCenterRadius.w,
+            selectionPdf, source);
+    }
+    if (pushConst.photonEmissiveProbability > 0.0) {
+        float emitterPdf;
+        uint index = photonSelectCdf(pushConst.photonEmitterCdf, pushConst.photonEmissiveCount,
+            randFloat(seed), emitterPdf);
+        if (index == kPhotonInvalidIndex) return false;
+        GpuEmissiveTriangle emitter = pushConst.photonEmitters[index];
+        float2 positionSample = randFloat2(seed);
+        float3 radiance = photonEmitterRadiance(emitter, positionSample);
+        return sampleEmissivePhoton(emitter, positionSample, randFloat2(seed), radiance,
+            pushConst.photonEmissiveProbability * emitterPdf, source);
+    }
+    return false;
+}
+
 /// One light-path chunk. This deliberately uses the SAME radiance hit groups and medium events
 /// as the camera walk. Surface continuation selects adjoint transport; only volumetric scattering
-/// events are stored. Other emitters are rejected by the host for this first domain.
-void traceEnvironmentPhotons(bool resume)
+/// events are stored. All authored source categories share the explicit host selection PDF.
+void traceScenePhotons(bool resume)
 {
     uint pathIndex = DispatchRaysIndex().x;
     if (pathIndex >= pushConst.photonEmissionCount) return;
@@ -67,13 +138,9 @@ void traceEnvironmentPhotons(bool resume)
     } else {
         RngState seed = makeRngState(hashCombine(pathIndex, pushConst.rngSeed ^ 0x9E3779B9u),
             pushConst.photonProgressOrSortBlock);
-        float envPdf;
-        float3 envDirection = sampleEnvImportance(seed, envPdf);
-        float3 radiance = evalEnvironment(envDirection, pushConst.envLuminanceScale);
         EnvironmentPhotonSample source;
-        if (!sampleEnvironmentPhoton(pushConst.photonStatus.boundsCenterRadius.xyz,
-                pushConst.photonStatus.boundsCenterRadius.w, envDirection, envPdf, radiance,
-                randFloat2(seed), source)) {
+        int mediumSource;
+        if (!sampleScenePhoton(seed, source, mediumSource)) {
             InterlockedAdd(pushConst.photonStatus.counters[kPhotonStatusInvalid], 1u);
             return;
         }
@@ -101,6 +168,14 @@ void traceEnvironmentPhotons(bool resume)
         payload.photonPass = true;
         payload.photonIndex = pathIndex;
         payload.photonEventIndex = 0u;
+        if (mediumSource >= 0) {
+            PhotonLightMedium medium = pushConst.photonLightMedia[mediumSource];
+            payload.mediumSigmaT = medium.sigmaT;
+            payload.mediumAlbedo = medium.albedo;
+            payload.mediumG = medium.g;
+            payload.mediumEta = medium.eta;
+            payload.insideMedium = true;
+        }
     }
 
     const uint kMaxMediumWalk = 256u;
@@ -135,5 +210,5 @@ void traceEnvironmentPhotons(bool resume)
 [shader("raygeneration")]
 void main()
 {
-    traceEnvironmentPhotons(pushConst.photonMode == 3u);
+    traceScenePhotons(pushConst.photonMode == 3u);
 }
