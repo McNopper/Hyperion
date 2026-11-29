@@ -16,15 +16,13 @@
 #include "harmonia/pipeline/SmsPass.hpp"
 #include "harmonia/renderer/Camera.hpp"
 #include "harmonia/renderer/Descriptors.hpp"
+#include "harmonia/renderer/Pipeline.hpp"
 #include "harmonia/utils/ColorSpace.hpp"
 #include "harmonia/utils/OutputColorSpace.hpp"
+#include "hyperion/renderer/ShaderBindingTable.hpp"
 
-namespace harmonia::renderer {
-class Pipeline;
-}
 namespace hyperion {
 class Scene;
-class ShaderBindingTable;
 } // namespace hyperion
 
 namespace hyperion {
@@ -79,6 +77,10 @@ class PathTracer {
         std::uint32_t photonEmissionCount = 0;
         /// Initial gather radius relative to the static scene bounding-sphere radius.
         float photonRadiusScale = 0.05F;
+        /// r_k = r_0 (k+1)^(-photonRadiusExponent); 1/4 is the original candidate, 1/12 volppm.
+        float photonRadiusExponent = 0.25F;
+        /// Base-radius iterations represented by one map. One preserves the original schedule.
+        std::uint32_t photonProgressStride = 1U;
     };
 
     inline static constexpr std::uint32_t kPhotonCapacity = 1U << 16U;
@@ -90,7 +92,8 @@ class PathTracer {
            const hyperion::ShaderBindingTable& sbt,
            harmonia::renderer::Descriptors& descriptors,
            const Config& config,
-           const std::filesystem::path& shaderDirectory = {});
+           const std::filesystem::path& shaderDirectory = {},
+           const VkPhysicalDeviceRayTracingPipelinePropertiesKHR* rtProps = nullptr);
 
     /// Records bounded initial work. Output is usable only after a waited
     /// frameReady() succeeds; resume with recordContinuation while pending.
@@ -152,6 +155,12 @@ class PathTracer {
     harmonia::core::Buffer m_photonPaths{};
     harmonia::core::UniquePipeline m_photonSortPipeline{};
     harmonia::core::UniquePipeline m_photonControlPipeline{};
+    harmonia::renderer::Pipeline m_photonLightPipeline{};
+    harmonia::renderer::Pipeline m_photonCameraPipeline{};
+    hyperion::ShaderBindingTable m_photonLightSbt{};
+    hyperion::ShaderBindingTable m_photonCameraSbt{};
+    VkPhysicalDeviceRayTracingPipelinePropertiesKHR m_rtProps{};
+    bool m_hasRtProps = false;
     std::uint32_t m_photonProgress = 0;
     float m_photonInitialRadius = 0.0F;
     bool m_photonReady = false;

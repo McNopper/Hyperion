@@ -142,8 +142,12 @@ void hyperion::Application::onSceneUnload() {
 
 bool hyperion::Application::onSceneLoaded(const harmonia::scene::SceneLoader::SceneConfig& sceneConfig) {
     applySceneOverrides(sceneConfig);
-    if (!config().outputFile.empty() && samplingPlan(m_demoConfig.spp, true).frameCount > 1U &&
-        !config().stages.accumulation) {
+    const auto capturePlan = samplingPlan(m_demoConfig.spp, true, photonBatch());
+    if (capturePlan.frameCount == 0U) {
+        harmonia::core::Logger::error("Photon camera batch must divide and not exceed the exact --spp budget");
+        return false;
+    }
+    if (!config().outputFile.empty() && capturePlan.frameCount > 1U && !config().stages.accumulation) {
         harmonia::core::Logger::error("Hyperion multi-sample captures require the accumulation stage");
         return false;
     }
@@ -194,7 +198,7 @@ bool hyperion::Application::onSceneLoaded(const harmonia::scene::SceneLoader::Sc
 
     const auto& probe = iblProbe();
     const bool hasIbl = probe.has_value() && probe->isValid();
-    const auto samples = samplingPlan(m_demoConfig.spp, !config().outputFile.empty());
+    const auto samples = samplingPlan(m_demoConfig.spp, !config().outputFile.empty(), photonBatch());
     harmonia::core::Logger::info("Sampling plan: {} frame(s), {} sample(s)/dispatch (requested spp {})",
                                  samples.frameCount,
                                  samples.samplesPerDispatch,
@@ -222,8 +226,13 @@ bool hyperion::Application::onSceneLoaded(const harmonia::scene::SceneLoader::Sc
                                      .hazeDensity = sceneConfig.hazeDensity.value_or(0.0f),
                                      .hazeHeight = sceneConfig.hazeHeight.value_or(0.0f),
                                      .photonEmissionCount = m_demoConfig.photonEnabled ? m_demoConfig.photonCount : 0U,
-                                     .photonRadiusScale = m_demoConfig.photonRadiusScale},
-        m_shaderDir);
+                                     .photonRadiusScale = m_demoConfig.photonRadiusScale,
+                                     .photonRadiusExponent = m_demoConfig.photonRadiusExponent,
+                                     .photonProgressStride = m_demoConfig.photonEnabled && !config().outputFile.empty()
+                                                                 ? samples.samplesPerDispatch
+                                                                 : 1U},
+        m_shaderDir,
+        &context().physicalDeviceInfo().rtProps);
     if (!tracer) {
         harmonia::core::Logger::error("hyperion::PathTracer creation failed: VkResult {}",
                                       static_cast<int>(tracer.error()));

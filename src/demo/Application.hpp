@@ -44,6 +44,8 @@ class Application final : public harmonia::app::App,
         bool photonEnabled = false;
         std::uint32_t photonCount = 4096;
         float photonRadiusScale = 0.05F;
+        float photonRadiusExponent = 0.25F;
+        std::uint32_t photonCameraBatch = 1;
         std::filesystem::path shaderDir;
     };
 
@@ -73,10 +75,13 @@ class Application final : public harmonia::app::App,
     void onSceneUnload() override;
     bool onEvent(const SDL_Event& event) override;
     [[nodiscard]] std::uint32_t offscreenFrameCount() const noexcept override {
-        return samplingPlan(m_demoConfig.spp, true).frameCount;
+        return samplingPlan(m_demoConfig.spp, true, photonBatch()).frameCount;
     }
 
   private:
+    [[nodiscard]] std::uint32_t photonBatch() const noexcept {
+        return m_demoConfig.photonEnabled ? m_demoConfig.photonCameraBatch : 1U;
+    }
     [[nodiscard]] bool createGBuffers(VkExtent2D extent);
     void applySceneOverrides(const harmonia::scene::SceneLoader::SceneConfig& config);
     bool buildCamera(const harmonia::scene::SceneLoader::SceneConfig& config);

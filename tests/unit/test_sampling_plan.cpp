@@ -25,3 +25,20 @@ TEST(SamplingPlan, ZeroRequestClampsToOneSample) {
         EXPECT_EQ(plan.samplesPerDispatch, 1U);
     }
 }
+
+TEST(SamplingPlan, PhotonBatchesPreserveTheExactCameraSampleBudget) {
+    for (std::uint32_t batch : {1U, 2U, 4U, 8U, 16U}) {
+        const auto plan = hyperion::samplingPlan(4096U, true, batch);
+        ASSERT_EQ(plan.frameCount, 4096U / batch);
+        ASSERT_EQ(plan.samplesPerDispatch, batch);
+        EXPECT_EQ(static_cast<std::uint64_t>(plan.frameCount) * plan.samplesPerDispatch, 4096U);
+    }
+}
+
+TEST(SamplingPlan, PhotonBatchRejectsZeroNonDivisibleAndOversizedBudgets) {
+    for (std::uint32_t batch : {0U, 3U, 16U}) {
+        const auto plan = hyperion::samplingPlan(8U, true, batch);
+        EXPECT_EQ(plan.frameCount, 0U);
+        EXPECT_EQ(plan.samplesPerDispatch, 0U);
+    }
+}

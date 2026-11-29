@@ -64,12 +64,24 @@ int main(int argc, char* const argv[]) {
                 return 2;
             }
             demoConfig.photonCount = value;
+        } else if (consumeValue(i, argc, argv, "--photon-camera-batch", value)) {
+            if (value == 0U) {
+                harmonia::core::Logger::error("--photon-camera-batch must be positive");
+                return 2;
+            }
+            demoConfig.photonCameraBatch = value;
         } else if (float floatValue = 0.0F; consumeFloatValue(i, argc, argv, "--photon-radius-scale", floatValue)) {
             if (!std::isfinite(floatValue) || floatValue <= 0.0F) {
                 harmonia::core::Logger::error("--photon-radius-scale must be finite and positive");
                 return 2;
             }
             demoConfig.photonRadiusScale = floatValue;
+        } else if (float floatValue = 0.0F; consumeFloatValue(i, argc, argv, "--photon-radius-exponent", floatValue)) {
+            if (!std::isfinite(floatValue) || floatValue <= 0.0F) {
+                harmonia::core::Logger::error("--photon-radius-exponent must be finite and positive");
+                return 2;
+            }
+            demoConfig.photonRadiusExponent = floatValue;
         } else if (std::string_view arg = argv[i]; arg == "--sms-mode") {
             // GI-SMS #2: off = ordinary-PT reference. Spatial reuse is Theia-only.
             if (i + 1 >= argc) {

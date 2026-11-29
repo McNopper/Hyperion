@@ -174,7 +174,8 @@ class PhotonFrameFixture : public RtFixture {
                                                 harmonia::utils::ColorSpace::WorkingColorSpace::LinRec709,
                                             .photonEmissionCount = photons ? 16384U : 0U,
                                             .photonRadiusScale = 0.005F};
-        auto created = hyperion::PathTracer::create(ctx, kExtent, *pipeline, sbt, *descriptors, config);
+        auto created =
+            hyperion::PathTracer::create(ctx, kExtent, *pipeline, sbt, *descriptors, config, {}, &physInfo().rtProps);
         EXPECT_TRUE(created.has_value());
         if (!created)
             return {};

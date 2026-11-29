@@ -36,6 +36,8 @@ build/hyperion.exe shaderball_base                                     # interac
 | `--photon-mode <off\|volume>` | `off` | `volume` enables the static, environment-only progressive volume-photon slice; unsupported emitters and animated/sequence captures fail. |
 | `--photon-count <n>` | `4096` | Light paths per photon iteration, with hard failure at the fixed 65,536-record capacity. |
 | `--photon-radius-scale <f>` | `0.05` | Initial gather radius divided by the static scene bounding-sphere radius. |
+| `--photon-camera-batch <n>` | `1` | Camera samples/pixel per photon map; must divide `--spp` in captures, with radius progress advancing by N. |
+| `--photon-radius-exponent <f>` | `0.25` | Positive radius-decay exponent; `1/12` evaluates the published volppm-style schedule. |
 
 Every other flag is parsed by Harmonia; the list is in
 [README.md, Command-line flags](README.md#command-line-flags). There is no `--offscreen` flag:

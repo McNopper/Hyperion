@@ -9,117 +9,7 @@ import texsampler;
 import sms_work;
 import sms_transport;
 import sms_path;
-
-#ifdef POSITION_FETCH_ENABLED
-/// Fetch the object-space position of a hit-triangle vertex via
-/// VK_KHR_ray_tracing_position_fetch.  Normals/UVs/tangents still come from
-/// the vertex SSBO; only positions use this built-in.
-float3 getHitTriangleVertexPosition(int index)
-{
-    return spirv_asm {
-        OpCapability RayTracingPositionFetchKHR;
-        OpExtension "SPV_KHR_ray_tracing_position_fetch";
-        %ptr : $$Ptr<float3, Access.Read, AddressSpace.VaryingInput> = OpAccessChain builtin(HitTriangleVertexPositionsKHR:float3[3]) $index;
-        result:$$float3 = OpLoad %ptr;
-    };
-}
-#endif
-
-HitInfo makeTriangleHit(BuiltInTriangleIntersectionAttributes attr)
-{
-    HitInfo hit;
-    uint instanceIndex = (uint)InstanceID();
-    GpuInstance instance = instances[instanceIndex];
-    uint primitiveIndex = PrimitiveIndex();
-    uint i0 = indices[instance.indexOffset + primitiveIndex * 3 + 0];
-    uint i1 = indices[instance.indexOffset + primitiveIndex * 3 + 1];
-    uint i2 = indices[instance.indexOffset + primitiveIndex * 3 + 2];
-
-    GpuVertex v0 = vertices[i0];
-    GpuVertex v1 = vertices[i1];
-    GpuVertex v2 = vertices[i2];
-
-    // Vertices live in object space; the TLAS instance transform places them. Fetch
-    // the instance matrix and its inverse-transpose (for normals) from the builtins.
-    float3x4 o2w = ObjectToWorld3x4();
-    float3x3 normalMat = transpose((float3x3)WorldToObject3x4());
-
-#ifdef POSITION_FETCH_ENABLED
-    // Hardware-supplied triangle positions are OBJECT-space (Vulkan spec,
-    // VK_KHR_ray_tracing_position_fetch: HitTriangleVertexPositionsKHR) — transform
-    // by the instance matrix exactly like the SSBO path below. Treating them as
-    // world-space made geoNormal/tangent object-space on every TLAS-rotated
-    // instance, silently desynchronizing them from the correctly-transformed
-    // shading normal (the long-standing self-shadow artifact).
-    float3 p0 = mul(o2w, float4(getHitTriangleVertexPosition(0), 1.0));
-    float3 p1 = mul(o2w, float4(getHitTriangleVertexPosition(1), 1.0));
-    float3 p2 = mul(o2w, float4(getHitTriangleVertexPosition(2), 1.0));
-#else
-    float3 p0 = mul(o2w, float4(v0.position, 1.0));
-    float3 p1 = mul(o2w, float4(v1.position, 1.0));
-    float3 p2 = mul(o2w, float4(v2.position, 1.0));
-#endif
-
-    // Normals come from the SSBO in object space — transform by the inverse-transpose.
-    float3 n0 = normalize(mul(normalMat, v0.normal));
-    float3 n1 = normalize(mul(normalMat, v1.normal));
-    float3 n2 = normalize(mul(normalMat, v2.normal));
-
-    float b1 = attr.barycentrics.x;
-    float b2 = attr.barycentrics.y;
-    float b0 = 1.0 - b1 - b2;
-
-    hit.position = WorldRayOrigin() + WorldRayDirection() * RayTCurrent();
-
-    // Shared geometry reconstruction (geoNormal / shading normal / Lengyel tangent / UV).
-    TriangleGeometry g = reconstructTriangleGeometry(p0, p1, p2, n0, n1, n2, v0.uv, v1.uv, v2.uv,
-                                                      float3(b0, b1, b2));
-    hit.geoNormal = g.geoNormal;
-    hit.normal    = g.shadingNormal;
-
-    // Shadow-terminator handling is the Chiang 2019 shadowing factor, applied by the
-    // shared estimator (see Harmonia bsdf_shared.slang for the scheme + why the
-    // Hanika origin lift was rejected: its magnitude scales with triangle size).
-    // smoothPosition stays == position (hook kept for renderer-specific schemes).
-    hit.smoothPosition = hit.position;
-    hit.uv = g.uv;
-    hit.tangent = g.tangent;
-
-    hit.instanceIndex = instanceIndex;
-    hit.primitiveIndex = primitiveIndex;
-    hit.frontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
-    return hit;
-}
-
-HitInfo makeSphereHit(SphereIntersectionAttributes attr)
-{
-    HitInfo hit;
-    uint instanceIndex = (uint)InstanceID();
-    GpuInstance instance = instances[instanceIndex];
-
-    // The object-space sphere can become an ellipsoid. Use inverse-transpose
-    // normals, matching SMS scene queries and the object-space intersection law.
-    float3x4 o2w = ObjectToWorld3x4();
-    float3x4 w2o = WorldToObject3x4();
-
-    hit.position = WorldRayOrigin() + WorldRayDirection() * attr.t;
-    float3 objectPoint = mul(w2o, float4(hit.position, 1.0));
-    float3 objectNormal = normalize(objectPoint);
-    hit.geoNormal = normalize(mul(transpose((float3x3)w2o), objectPoint));
-    hit.normal = hit.geoNormal;
-    hit.smoothPosition = hit.position; // analytic sphere: exact normals, no terminator lift needed
-
-    float phi = atan2(objectNormal.z, objectNormal.x);
-    float theta = acos(clamp(objectNormal.y, -1.0, 1.0));
-    hit.uv = float2((phi + kPi) / (2.0 * kPi), theta / kPi);
-    // Tangent along increasing longitude (∂P/∂φ) for normal mapping.
-    float3 longitude = mul((float3x3)o2w, float3(-objectNormal.z, 0.0, objectNormal.x));
-    hit.tangent = dot(longitude, longitude) > 0.0 ? normalize(longitude) : buildFrameFromZ(hit.geoNormal)[0];
-    hit.instanceIndex = instanceIndex;
-    hit.primitiveIndex = 0u;
-    hit.frontFace = dot(WorldRayDirection(), hit.geoNormal) < 0.0;
-    return hit;
-}
+import hit_geometry;
 
 /// Shadow-ray tracer for the shared path integrator (ITracer).
 /// Returns the transmittance along origin→direction*tMax: 1 = clear, 0 = blocked,
@@ -162,7 +52,7 @@ void smsStorePayloadPath(inout RayPayload payload,SmsPathState path) {
     payload.smsPrefixSpecular=path.prefixSpecular;
 }
 
-void shadeMediumBoundary(inout RayPayload payload, HitInfo hit, bool importance = false)
+void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
 {
     float3 outwardN = hit.geoNormal;
 
@@ -172,13 +62,13 @@ void shadeMediumBoundary(inout RayPayload payload, HitInfo hit, bool importance 
     float3 outOrigin, outDir;
     bool exited = mediumResolveExit(payload.throughput, payload.seed, payload.mediumEta,
                                     WorldRayDirection(), outwardN, hit.position,
-                                    outOrigin, outDir, importance);
+                                    outOrigin, outDir);
     payload.direction = outDir;
     payload.origin    = outOrigin;
     if (exited) {
         payload.insideMedium = false;
     }
-    if (!payload.photonPass && pushConst.smsPartitionResolution != 0u) {
+    if (pushConst.smsPartitionResolution != 0u) {
         SmsPathState path=smsPayloadPath(payload);
         smsAdvancePathMediumBoundary(path,exited,uint2(hit.instanceIndex,instances[hit.instanceIndex].materialIndex),
             mediumIsPureAbsorber(payload.mediumAlbedo),WorldRayDirection(),outwardN);
@@ -189,63 +79,6 @@ void shadeMediumBoundary(inout RayPayload payload, HitInfo hit, bool importance 
 bool smsCollectableHit(HitInfo hit, GpuMaterial mat, float3 wo) {
     return smsCollectablePathEmitter(pushConst.emissiveTriangleCount,emissiveTriangles,emissiveCdf,mat,
         uint2(hit.instanceIndex,instances[hit.instanceIndex].materialIndex),hit.primitiveIndex,wo,hit.geoNormal);
-}
-
-/// Light-path surface continuation. This shares texture resolution, sidedness, the OpenPBR
-/// sampler, continuation offsets and RR conventions with the camera estimator, but performs no
-/// emission or NEE: the environment source owns the emitted flux and only volume events deposit.
-void shadePhotonSurface(inout RayPayload payload, HitInfo hit)
-{
-    GpuInstance instance = instances[hit.instanceIndex];
-    GpuMaterial mat = materials[instance.materialIndex];
-    float3 wo = -normalize(WorldRayDirection());
-    HyperionTextureSampler tex;
-    SurfaceFrame f = applyOpenPbrTextureMaps(mat, tex, wo, hit.normal, hit.geoNormal, hit.tangent, hit.uv);
-    payload.passedThrough = false;
-
-    float opacity = saturate(mat.opacityFlagsPad.x);
-    if (randFloat(payload.seed) < (1.0 - opacity)) {
-        float3 forward = -wo;
-        payload.origin = hit.position + hit.geoNormal *
-            (dot(forward, hit.geoNormal) >= 0.0 ? kNullInteractionEpsilon : -kNullInteractionEpsilon);
-        payload.direction = forward;
-        payload.passedThrough = true;
-        return;
-    }
-
-    BSDFSample sampled = sampleBSDFImportance(mat, wo, f.normal, f.T, f.B,
-        f.coatN, f.coatT, f.coatB, f.backface, payload.seed);
-    if (sampled.pdf <= 0.0 || maxComp(sampled.weight) <= 0.0 || !all(isfinite(sampled.weight))) {
-        payload.terminated = true;
-        return;
-    }
-    float continuationG;
-    float continuationFactor = shadowTerminatorFactor(f.normal, f.geoNormal,
-        normalize(sampled.direction), continuationG);
-    if (continuationFactor <= 0.0) {
-        payload.terminated = true;
-        return;
-    }
-    payload.throughput *= sampled.weight * continuationFactor;
-    payload.specularBounce = sampled.isDelta;
-    payload.lastBsdfPdf = sampled.isDelta ? 1.0e30 : sampled.pdf;
-    payload.insideMedium = sampled.entersMedium;
-    payload.mediumSigmaT = sampled.mediumSigmaT;
-    payload.mediumAlbedo = sampled.mediumAlbedo;
-    payload.mediumG = sampled.mediumG;
-    payload.mediumEta = sampled.mediumEta;
-    payload.origin = surfaceContinuationOrigin(hit.position, hit.geoNormal,
-        sampled.direction, sampled.entersMedium);
-    payload.direction = normalize(sampled.direction);
-
-    if (payload.depth >= kRRMinDepth) {
-        float q = saturate(maxComp(payload.throughput));
-        if (randFloat(payload.seed) > q) {
-            payload.terminated = true;
-            return;
-        }
-        payload.throughput /= max(q, 1.0e-3);
-    }
 }
 
 void shadeSurface(inout RayPayload payload, HitInfo hit)
@@ -368,11 +201,7 @@ void triangleClosestHit(inout RayPayload payload, in BuiltInTriangleIntersection
 {
     HitInfo hit = makeTriangleHit(attr);
     if (payload.insideMedium) {
-        shadeMediumBoundary(payload, hit, payload.photonPass);
-        return;
-    }
-    if (payload.photonPass) {
-        shadePhotonSurface(payload, hit);
+        shadeMediumBoundary(payload, hit);
         return;
     }
     shadeSurface(payload, hit);
@@ -383,11 +212,7 @@ void sphereClosestHit(inout RayPayload payload, in SphereIntersectionAttributes 
 {
     HitInfo hit = makeSphereHit(attr);
     if (payload.insideMedium) {
-        shadeMediumBoundary(payload, hit, payload.photonPass);
-        return;
-    }
-    if (payload.photonPass) {
-        shadePhotonSurface(payload, hit);
+        shadeMediumBoundary(payload, hit);
         return;
     }
     shadeSurface(payload, hit);

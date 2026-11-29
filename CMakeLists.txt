@@ -254,6 +254,10 @@ set(HYPERION_ENTRY_SHADERS
     sms_prior_build.slang
     photon_sort.slang
     photon_control.slang
+    photon_raygen.slang
+    photon_miss.slang
+    photon_closesthit.slang
+    photon_camera_miss.slang
 )
 
 # Per-band sources (AR2), bottom-up. Everything common lives in Harmonia, the
@@ -363,7 +367,7 @@ compile_slang_shaders(hyperion_shaders "${HYPERION_SHADER_OUTPUT_DIR}" ${HYPERIO
 # closesthit.slang with POSITION_FETCH_ENABLED defined.
 set(COMPILE_SLANG_EXTRA_DEFINES "-DPOSITION_FETCH_ENABLED")
 set(COMPILE_SLANG_EXTRA_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/closesthit.slang")
-compile_slang_shaders(hyperion_shaders_pf "${HYPERION_SHADER_OUTPUT_DIR}" closesthit_pf.slang)
+compile_slang_shaders(hyperion_shaders_pf "${HYPERION_SHADER_OUTPUT_DIR}" closesthit_pf.slang photon_closesthit_pf.slang)
 unset(COMPILE_SLANG_EXTRA_DEFINES)
 unset(COMPILE_SLANG_EXTRA_DEPENDS)
 unset(COMPILE_SLANG_EXTRA_INCLUDE_DIRS)

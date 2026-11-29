@@ -296,8 +296,9 @@ paths from an environment through the same OpenPBR surfaces, deposits each scatt
 sorted spatial hash, and gathers at the first camera-side collision before terminating that tail.
 Photon-record weights carry transmittance/collision-PDF correction before albedo; the camera applies
 `σs` once. Pending medium walks resume before sorting and camera accumulation. Raw record/path counts
-stay on the GPU; the host reads only the published completion/error pair. The supported source
-domain is currently a static importance-sampled environment without analytic or emissive geometry;
+stay on the GPU; the host reads only the published completion/error pair. Dedicated light-path and
+photon-camera RT pipelines leave the ordinary camera shaders unchanged and match position-fetch
+behavior. The supported source domain is currently a static importance-sampled environment without analytic or emissive geometry;
 other sources fail explicitly. This path remains experimental while its convergence and equal-time
 acceptance are unresolved.
 
@@ -523,7 +524,7 @@ build/hyperion.exe --scene dragon_teapot --spp 256 --output ref.exr       # clea
 
 ### Command-line flags
 
-Hyperion adds six flags to the common flags of the Harmonia host.
+Hyperion adds eight flags to the common flags of the Harmonia host.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
@@ -533,12 +534,15 @@ Hyperion adds six flags to the common flags of the Harmonia host.
 | `--photon-mode <off\|volume>` | `off` | `volume` adds progressive environment-to-volume photon gathering. The initial radius is 5% of the static scene bounding-sphere radius and iteration k uses `r_k = r_0 (k+1)^(-1/4)`. The camera gathers at its first volume collision and terminates that tail, avoiding double counting. This slice rejects animated/sequence captures and scenes with analytic or emissive-geometry sources rather than dropping their energy. |
 | `--photon-count <n>` | `4096` | Environment paths emitted per photon iteration. The fixed record capacity is 65,536; overflow and non-finite work fail the frame. Medium walks resume in bounded chunks through the frame-completion protocol before the camera is accumulated. |
 | `--photon-radius-scale <f>` | `0.05` | Initial volume gather radius as a fraction of the scene bounding-sphere radius; finite and greater than zero. |
+| `--photon-camera-batch <n>` | `1` | Camera samples/pixel shared by one photon map. In a capture, N must divide and not exceed `--spp`; exactly the requested total samples are retained, and radius progress advances by N per map. `--photon-count` remains the actual light-path count per map. |
+| `--photon-radius-exponent <f>` | `0.25` | Positive exponent in `r_k = r_0 (k+1)^(-f)`. The published volppm-style comparison uses `1/12`; `0.25` preserves the original candidate. |
 
-The volume-photon path is experimental and off by default. It has not yet met the convergence,
-equal-time-error, or bit-exact photon-off acceptance criteria; `PLAN.md` records the open evidence.
-It must not be used as the ordinary-PT reference.
+The volume-photon path is experimental and off by default. It has not met the convergence or
+equal-time-error acceptance criteria; `PLAN.md` records the open evidence. Separate RT pipelines
+make photon-off output bit-identical to the pre-slice baseline. It must not be used as the
+ordinary-PT reference.
 
-`--spp`, `--depth`, `--photon-count` and `--photon-radius-scale` accept both `--spp 256` and `--spp=256`. A value given on the command
+`--spp`, `--depth`, `--photon-count`, `--photon-radius-scale`, `--photon-radius-exponent` and `--photon-camera-batch` accept both `--spp 256` and `--spp=256`. A value given on the command
 line overrides the scene; otherwise the scene's values apply. An unknown argument aborts the
 start with exit code 2.
 

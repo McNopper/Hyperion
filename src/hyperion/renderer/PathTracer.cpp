@@ -116,6 +116,25 @@ std::expected<harmonia::core::UniquePipeline, VkResult> createComputePipeline(co
         return std::unexpected(pipeline.error());
     return harmonia::core::UniquePipeline{ctx.device, *pipeline};
 }
+
+struct RtPipelinePackage {
+    harmonia::renderer::Pipeline pipeline;
+    hyperion::ShaderBindingTable sbt;
+};
+
+std::expected<RtPipelinePackage, VkResult>
+createRtPackage(const harmonia::DeviceContext& ctx,
+                harmonia::renderer::Descriptors& descriptors,
+                const harmonia::renderer::Pipeline::ShaderPaths& paths,
+                const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& props) {
+    auto pipeline = harmonia::renderer::Pipeline::create(ctx, descriptors, paths, 2U);
+    if (!pipeline)
+        return std::unexpected(pipeline.error());
+    auto sbt = hyperion::ShaderBindingTable::create(ctx, *pipeline, props);
+    if (!sbt)
+        return std::unexpected(sbt.error());
+    return RtPipelinePackage{std::move(*pipeline), std::move(*sbt)};
+}
 } // namespace
 
 // VK_EXT_ray_tracing_invocation_reorder runtime command. Not yet in the SDK volk/headers
@@ -130,8 +149,10 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
                              const hyperion::ShaderBindingTable& sbt,
                              harmonia::renderer::Descriptors& descriptors,
                              const Config& config,
-                             const std::filesystem::path& shaderDirectory) {
-    if (config.photonEmissionCount > PathTracer::kPhotonCapacity ||
+                             const std::filesystem::path& shaderDirectory,
+                             const VkPhysicalDeviceRayTracingPipelinePropertiesKHR* rtProps) {
+    if (config.photonEmissionCount > PathTracer::kPhotonCapacity || config.photonProgressStride == 0U ||
+        !std::isfinite(config.photonRadiusExponent) || config.photonRadiusExponent <= 0.0F ||
         (config.photonEmissionCount != 0U &&
          (!std::isfinite(config.photonRadiusScale) || config.photonRadiusScale <= 0.0F))) {
         return std::unexpected(VK_ERROR_INITIALIZATION_FAILED);
@@ -178,6 +199,10 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
     tracer.m_descriptors = &descriptors; // MOD1: bindSceneSet() replaces set1()
     tracer.m_extent = renderExtent;
     tracer.m_config = config;
+    if (rtProps != nullptr) {
+        tracer.m_rtProps = *rtProps;
+        tracer.m_hasRtProps = true;
+    }
     tracer.m_shaderDirectory = shaderDirectory.empty() ? std::filesystem::path(HYPERION_SHADER_DIR) : shaderDirectory;
     tracer.m_cameraBuffer = std::move(*cameraBuffer);
     tracer.m_indirectDispatchBuffer = std::move(indirectDispatchBuffer);
@@ -249,8 +274,9 @@ void hyperion::PathTracer::pushFrameConstants(VkCommandBuffer cmd,
                                               std::uint32_t sortBlock,
                                               std::uint32_t sortDistance) noexcept {
     const bool photons = m_config.photonEmissionCount != 0U;
-    const float radius =
-        photons ? m_photonInitialRadius * std::pow(static_cast<float>(m_photonProgress) + 1.0F, -0.25F) : 0.0F;
+    const float radius = photons ? m_photonInitialRadius * std::pow(static_cast<float>(m_photonProgress) + 1.0F,
+                                                                    -m_config.photonRadiusExponent)
+                                 : 0.0F;
     const FramePushConstants pushConstants{
         .shared =
             harmonia::PushConstants{
@@ -296,8 +322,10 @@ hyperion::PathTracer::recordCameraAndSms(VkCommandBuffer cmd, const hyperion::Sc
             setMode(cmd, VK_RAY_TRACING_INVOCATION_REORDER_MODE_REORDER_EXT);
     }
 
-    // The optional sort binds a compute pipeline; always restore the RT pipeline and camera mode.
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_rtPipeline);
+    // The optional sort binds a compute pipeline; select the photon-camera or ordinary camera.
+    const VkPipeline cameraPipeline =
+        m_config.photonEmissionCount != 0U ? m_photonCameraPipeline.rtPipeline() : m_rtPipeline;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, cameraPipeline);
     m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
     pushFrameConstants(cmd, scene, frameIndex);
     dispatchRays(cmd);
@@ -329,6 +357,36 @@ VkResult hyperion::PathTracer::resetPhotonWork(const hyperion::Scene& scene) {
         // This slice owns environment-only transport. Other authored emitters must never vanish.
         return VK_ERROR_FEATURE_NOT_PRESENT;
     }
+    if (!m_hasRtProps)
+        return VK_ERROR_INITIALIZATION_FAILED;
+
+    const auto photonHit = m_ctx->positionFetchSupported ? "photon_closesthit_pf.spv" : "photon_closesthit.spv";
+    const harmonia::renderer::Pipeline::ShaderPaths lightPaths{
+        .raygen = m_shaderDirectory / "photon_raygen.spv",
+        .closesthitTriangle = m_shaderDirectory / photonHit,
+        .closesthitSphere = m_shaderDirectory / photonHit,
+        .intersection = m_shaderDirectory / "intersection.spv",
+        .miss = m_shaderDirectory / "photon_miss.spv",
+        .shadowMiss = m_shaderDirectory / "shadow_miss.spv",
+        .shadowAnyHit = m_shaderDirectory / "anyhit.spv",
+    };
+    const auto cameraHit = m_ctx->positionFetchSupported ? "closesthit_pf.spv" : "closesthit.spv";
+    const harmonia::renderer::Pipeline::ShaderPaths cameraPaths{
+        .raygen = m_shaderDirectory / "raygen.spv",
+        .closesthitTriangle = m_shaderDirectory / cameraHit,
+        .closesthitSphere = m_shaderDirectory / cameraHit,
+        .intersection = m_shaderDirectory / "intersection.spv",
+        .miss = m_shaderDirectory / "photon_camera_miss.spv",
+        .shadowMiss = m_shaderDirectory / "shadow_miss.spv",
+        .shadowAnyHit = m_shaderDirectory / "anyhit.spv",
+    };
+    auto lightPackage = createRtPackage(*m_ctx, *m_descriptors, lightPaths, m_rtProps);
+    if (!lightPackage)
+        return lightPackage.error();
+    auto cameraPackage = createRtPackage(*m_ctx, *m_descriptors, cameraPaths, m_rtProps);
+    if (!cameraPackage)
+        return cameraPackage.error();
+
     if (scene.instances().empty())
         return VK_ERROR_INITIALIZATION_FAILED;
 
@@ -410,6 +468,10 @@ VkResult hyperion::PathTracer::resetPhotonWork(const hyperion::Scene& scene) {
     m_photonPaths = std::move(*paths);
     m_photonSortPipeline = std::move(*sort);
     m_photonControlPipeline = std::move(*control);
+    m_photonLightPipeline = std::move(lightPackage->pipeline);
+    m_photonLightSbt = std::move(lightPackage->sbt);
+    m_photonCameraPipeline = std::move(cameraPackage->pipeline);
+    m_photonCameraSbt = std::move(cameraPackage->sbt);
     updateIndirectBuffer();
     m_photonFinalized = false;
     m_photonReady = true;
@@ -472,7 +534,7 @@ VkResult hyperion::PathTracer::recordPhotonTrace(VkCommandBuffer cmd,
                       VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
     }
 
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_rtPipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_photonLightPipeline.rtPipeline());
     m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
     pushFrameConstants(cmd, scene, frameIndex, resume ? 3U : 1U);
     static auto traceIndirect = reinterpret_cast<PFN_vkCmdTraceRaysIndirect2KHR>(
@@ -554,7 +616,8 @@ void hyperion::PathTracer::setConfig(const Config& config) noexcept {
     m_photonFinalized = false;
     m_photonProgress = 0;
     if (config.smsPartitionResolution == 0 || config.smsPartitionResolution > 32 ||
-        config.photonEmissionCount > kPhotonCapacity ||
+        config.photonEmissionCount > kPhotonCapacity || config.photonProgressStride == 0U ||
+        !std::isfinite(config.photonRadiusExponent) || config.photonRadiusExponent <= 0.0F ||
         (config.photonEmissionCount != 0U &&
          (!std::isfinite(config.photonRadiusScale) || config.photonRadiusScale <= 0.0F)))
         m_frameError = VK_ERROR_INITIALIZATION_FAILED;
@@ -690,7 +753,7 @@ VkResult hyperion::PathTracer::recordContinuation(VkCommandBuffer cmd) noexcept 
             m_frameError = recordCameraAndSms(cmd, *m_scene, m_frameIndex);
         if (m_frameError == VK_SUCCESS) {
             m_photonFinalized = true;
-            ++m_photonProgress;
+            m_photonProgress += m_config.photonProgressStride;
         }
         return m_frameError;
     }
@@ -701,22 +764,43 @@ VkResult hyperion::PathTracer::recordContinuation(VkCommandBuffer cmd) noexcept 
 
 void hyperion::PathTracer::updateIndirectBuffer() noexcept {
     VkTraceRaysIndirectCommand2KHR indirectCmd{};
-    indirectCmd.raygenShaderRecordAddress = m_raygen.deviceAddress;
-    indirectCmd.raygenShaderRecordSize = m_raygen.size;
-    indirectCmd.missShaderBindingTableAddress = m_miss.deviceAddress;
-    indirectCmd.missShaderBindingTableSize = m_miss.size;
-    indirectCmd.missShaderBindingTableStride = m_miss.stride;
-    indirectCmd.hitShaderBindingTableAddress = m_hit.deviceAddress;
-    indirectCmd.hitShaderBindingTableSize = m_hit.size;
-    indirectCmd.hitShaderBindingTableStride = m_hit.stride;
+    const auto applyTable = [&indirectCmd](const hyperion::ShaderBindingTable& table, bool callable) {
+        indirectCmd.raygenShaderRecordAddress = table.raygenRegion().deviceAddress;
+        indirectCmd.raygenShaderRecordSize = table.raygenRegion().size;
+        indirectCmd.missShaderBindingTableAddress = table.missRegion().deviceAddress;
+        indirectCmd.missShaderBindingTableSize = table.missRegion().size;
+        indirectCmd.missShaderBindingTableStride = table.missRegion().stride;
+        indirectCmd.hitShaderBindingTableAddress = table.hitRegion().deviceAddress;
+        indirectCmd.hitShaderBindingTableSize = table.hitRegion().size;
+        indirectCmd.hitShaderBindingTableStride = table.hitRegion().stride;
+        if (!callable) {
+            indirectCmd.callableShaderBindingTableAddress = 0;
+            indirectCmd.callableShaderBindingTableSize = 0;
+            indirectCmd.callableShaderBindingTableStride = 0;
+        }
+    };
     indirectCmd.callableShaderBindingTableAddress = m_callable.deviceAddress;
     indirectCmd.callableShaderBindingTableSize = m_callable.size;
     indirectCmd.callableShaderBindingTableStride = m_callable.stride;
+    if (m_config.photonEmissionCount != 0U && m_photonCameraPipeline.rtPipeline() != VK_NULL_HANDLE) {
+        applyTable(m_photonCameraSbt, true);
+    } else {
+        indirectCmd.raygenShaderRecordAddress = m_raygen.deviceAddress;
+        indirectCmd.raygenShaderRecordSize = m_raygen.size;
+        indirectCmd.missShaderBindingTableAddress = m_miss.deviceAddress;
+        indirectCmd.missShaderBindingTableSize = m_miss.size;
+        indirectCmd.missShaderBindingTableStride = m_miss.stride;
+        indirectCmd.hitShaderBindingTableAddress = m_hit.deviceAddress;
+        indirectCmd.hitShaderBindingTableSize = m_hit.size;
+        indirectCmd.hitShaderBindingTableStride = m_hit.stride;
+    }
     indirectCmd.width = m_extent.width;
     indirectCmd.height = m_extent.height;
     indirectCmd.depth = 1;
     m_indirectDispatchBuffer.uploadData(&indirectCmd, sizeof(indirectCmd), 0);
     if (m_photonDispatchBuffer.isValid()) {
+        if (m_photonLightPipeline.rtPipeline() != VK_NULL_HANDLE)
+            applyTable(m_photonLightSbt, false);
         indirectCmd.width = m_config.photonEmissionCount;
         indirectCmd.height = 1U;
         m_photonDispatchBuffer.uploadData(&indirectCmd, sizeof(indirectCmd), 0);
