@@ -291,6 +291,16 @@ estimator). A medium that only absorbs (single-scattering albedo of zero) skips 
 altogether and receives the exact deterministic Beer–Lambert transmittance at the boundary,
 which adds no variance.
 
+An opt-in progressive volume-photon estimator (`--photon-mode volume`) traces importance-carrying
+paths from an environment through the same OpenPBR surfaces, deposits each scattering event in a
+sorted spatial hash, and gathers at the first camera-side collision before terminating that tail.
+Photon-record weights carry transmittance/collision-PDF correction before albedo; the camera applies
+`σs` once. Pending medium walks resume before sorting and camera accumulation. Raw record/path counts
+stay on the GPU; the host reads only the published completion/error pair. The supported source
+domain is currently a static importance-sampled environment without analytic or emissive geometry;
+other sources fail explicitly. This path remains experimental while its convergence and equal-time
+acceptance are unresolved.
+
 ### Opacity and cut-outs
 
 OpenPBR opacity α (`geometry_opacity`, multiplied by the `map_opacity` texture when present) is
@@ -513,15 +523,22 @@ build/hyperion.exe --scene dragon_teapot --spp 256 --output ref.exr       # clea
 
 ### Command-line flags
 
-Hyperion adds three flags to the common flags of the Harmonia host.
+Hyperion adds six flags to the common flags of the Harmonia host.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--spp <n>` | `samples_per_pixel` of the scene's `[render]` table; 4 when the scene sets none | Samples per pixel. In a capture, N single-sample frames are accumulated (N is the total sample count, not N frames of N samples). In the interactive window, N samples are traced per dispatch. A value below 1 is treated as 1. |
 | `--depth <n>` | `max_depth` of the scene's `[render]` table; 8 when the scene sets none | Maximum number of surface interactions per path. |
 | `--sms-mode <off\|local>` | `local` | `off` renders with ordinary path tracing only, without specular manifold sampling (the reference mode for manifold-sampling comparisons). `local` enables manifold sampling. Reservoir reuse exists only in Theia; any other value is rejected. |
+| `--photon-mode <off\|volume>` | `off` | `volume` adds progressive environment-to-volume photon gathering. The initial radius is 5% of the static scene bounding-sphere radius and iteration k uses `r_k = r_0 (k+1)^(-1/4)`. The camera gathers at its first volume collision and terminates that tail, avoiding double counting. This slice rejects animated/sequence captures and scenes with analytic or emissive-geometry sources rather than dropping their energy. |
+| `--photon-count <n>` | `4096` | Environment paths emitted per photon iteration. The fixed record capacity is 65,536; overflow and non-finite work fail the frame. Medium walks resume in bounded chunks through the frame-completion protocol before the camera is accumulated. |
+| `--photon-radius-scale <f>` | `0.05` | Initial volume gather radius as a fraction of the scene bounding-sphere radius; finite and greater than zero. |
 
-`--spp` and `--depth` accept both `--spp 256` and `--spp=256`. A value given on the command
+The volume-photon path is experimental and off by default. It has not yet met the convergence,
+equal-time-error, or bit-exact photon-off acceptance criteria; `PLAN.md` records the open evidence.
+It must not be used as the ordinary-PT reference.
+
+`--spp`, `--depth`, `--photon-count` and `--photon-radius-scale` accept both `--spp 256` and `--spp=256`. A value given on the command
 line overrides the scene; otherwise the scene's values apply. An unknown argument aborts the
 start with exit code 2.
 

@@ -162,7 +162,7 @@ void smsStorePayloadPath(inout RayPayload payload,SmsPathState path) {
     payload.smsPrefixSpecular=path.prefixSpecular;
 }
 
-void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
+void shadeMediumBoundary(inout RayPayload payload, HitInfo hit, bool importance = false)
 {
     float3 outwardN = hit.geoNormal;
 
@@ -172,13 +172,13 @@ void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
     float3 outOrigin, outDir;
     bool exited = mediumResolveExit(payload.throughput, payload.seed, payload.mediumEta,
                                     WorldRayDirection(), outwardN, hit.position,
-                                    outOrigin, outDir);
+                                    outOrigin, outDir, importance);
     payload.direction = outDir;
     payload.origin    = outOrigin;
     if (exited) {
         payload.insideMedium = false;
     }
-    if (pushConst.smsPartitionResolution != 0u) {
+    if (!payload.photonPass && pushConst.smsPartitionResolution != 0u) {
         SmsPathState path=smsPayloadPath(payload);
         smsAdvancePathMediumBoundary(path,exited,uint2(hit.instanceIndex,instances[hit.instanceIndex].materialIndex),
             mediumIsPureAbsorber(payload.mediumAlbedo),WorldRayDirection(),outwardN);
@@ -189,6 +189,63 @@ void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
 bool smsCollectableHit(HitInfo hit, GpuMaterial mat, float3 wo) {
     return smsCollectablePathEmitter(pushConst.emissiveTriangleCount,emissiveTriangles,emissiveCdf,mat,
         uint2(hit.instanceIndex,instances[hit.instanceIndex].materialIndex),hit.primitiveIndex,wo,hit.geoNormal);
+}
+
+/// Light-path surface continuation. This shares texture resolution, sidedness, the OpenPBR
+/// sampler, continuation offsets and RR conventions with the camera estimator, but performs no
+/// emission or NEE: the environment source owns the emitted flux and only volume events deposit.
+void shadePhotonSurface(inout RayPayload payload, HitInfo hit)
+{
+    GpuInstance instance = instances[hit.instanceIndex];
+    GpuMaterial mat = materials[instance.materialIndex];
+    float3 wo = -normalize(WorldRayDirection());
+    HyperionTextureSampler tex;
+    SurfaceFrame f = applyOpenPbrTextureMaps(mat, tex, wo, hit.normal, hit.geoNormal, hit.tangent, hit.uv);
+    payload.passedThrough = false;
+
+    float opacity = saturate(mat.opacityFlagsPad.x);
+    if (randFloat(payload.seed) < (1.0 - opacity)) {
+        float3 forward = -wo;
+        payload.origin = hit.position + hit.geoNormal *
+            (dot(forward, hit.geoNormal) >= 0.0 ? kNullInteractionEpsilon : -kNullInteractionEpsilon);
+        payload.direction = forward;
+        payload.passedThrough = true;
+        return;
+    }
+
+    BSDFSample sampled = sampleBSDFImportance(mat, wo, f.normal, f.T, f.B,
+        f.coatN, f.coatT, f.coatB, f.backface, payload.seed);
+    if (sampled.pdf <= 0.0 || maxComp(sampled.weight) <= 0.0 || !all(isfinite(sampled.weight))) {
+        payload.terminated = true;
+        return;
+    }
+    float continuationG;
+    float continuationFactor = shadowTerminatorFactor(f.normal, f.geoNormal,
+        normalize(sampled.direction), continuationG);
+    if (continuationFactor <= 0.0) {
+        payload.terminated = true;
+        return;
+    }
+    payload.throughput *= sampled.weight * continuationFactor;
+    payload.specularBounce = sampled.isDelta;
+    payload.lastBsdfPdf = sampled.isDelta ? 1.0e30 : sampled.pdf;
+    payload.insideMedium = sampled.entersMedium;
+    payload.mediumSigmaT = sampled.mediumSigmaT;
+    payload.mediumAlbedo = sampled.mediumAlbedo;
+    payload.mediumG = sampled.mediumG;
+    payload.mediumEta = sampled.mediumEta;
+    payload.origin = surfaceContinuationOrigin(hit.position, hit.geoNormal,
+        sampled.direction, sampled.entersMedium);
+    payload.direction = normalize(sampled.direction);
+
+    if (payload.depth >= kRRMinDepth) {
+        float q = saturate(maxComp(payload.throughput));
+        if (randFloat(payload.seed) > q) {
+            payload.terminated = true;
+            return;
+        }
+        payload.throughput /= max(q, 1.0e-3);
+    }
 }
 
 void shadeSurface(inout RayPayload payload, HitInfo hit)
@@ -311,7 +368,11 @@ void triangleClosestHit(inout RayPayload payload, in BuiltInTriangleIntersection
 {
     HitInfo hit = makeTriangleHit(attr);
     if (payload.insideMedium) {
-        shadeMediumBoundary(payload, hit);
+        shadeMediumBoundary(payload, hit, payload.photonPass);
+        return;
+    }
+    if (payload.photonPass) {
+        shadePhotonSurface(payload, hit);
         return;
     }
     shadeSurface(payload, hit);
@@ -322,7 +383,11 @@ void sphereClosestHit(inout RayPayload payload, in SphereIntersectionAttributes 
 {
     HitInfo hit = makeSphereHit(attr);
     if (payload.insideMedium) {
-        shadeMediumBoundary(payload, hit);
+        shadeMediumBoundary(payload, hit, payload.photonPass);
+        return;
+    }
+    if (payload.photonPass) {
+        shadePhotonSurface(payload, hit);
         return;
     }
     shadeSurface(payload, hit);

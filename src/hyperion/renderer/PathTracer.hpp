@@ -3,6 +3,7 @@
 
 #include <volk/volk.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -27,6 +28,27 @@ class ShaderBindingTable;
 } // namespace hyperion
 
 namespace hyperion {
+/// Hyperion extends the shared prefix privately; Theia and Harmonia's shared structs are unchanged.
+/// The renderer layout uses the family's required 256-byte push-constant capability.
+struct FramePushConstants {
+    harmonia::PushConstants shared{};
+    VkDeviceAddress photonRecords = 0;
+    VkDeviceAddress photonStatus = 0;
+    std::uint32_t photonEmissionCount = 0;
+    std::uint32_t photonCapacity = 0;
+    float photonRadius = 0.0F;
+    std::uint32_t photonMode = 0; // 0 camera, 1 new paths, 2 sort, 3 resume, 4 publish status
+    std::uint32_t photonProgressOrSortBlock = 0;
+    std::uint32_t photonFlagsOrSortDistance = 0;
+    VkDeviceAddress photonPaths = 0;
+};
+static_assert(sizeof(FramePushConstants) == 136);
+static_assert(offsetof(FramePushConstants, photonRecords) == 88);
+static_assert(offsetof(FramePushConstants, photonStatus) == 96);
+static_assert(offsetof(FramePushConstants, photonEmissionCount) == 104);
+static_assert(offsetof(FramePushConstants, photonMode) == 116);
+static_assert(offsetof(FramePushConstants, photonPaths) == 128);
+
 class PathTracer {
   public:
     struct Config {
@@ -52,7 +74,14 @@ class PathTracer {
         /// and the height in metres at which it has fallen to 1/e. 0 = no haze.
         float hazeDensity = 0.0f;
         float hazeHeight = 0.0f;
+        /// Zero is ordinary PT. Otherwise this many environment paths are emitted per
+        /// accumulation iteration; unsupported source types fail instead of being dropped.
+        std::uint32_t photonEmissionCount = 0;
+        /// Initial gather radius relative to the static scene bounding-sphere radius.
+        float photonRadiusScale = 0.05F;
     };
+
+    inline static constexpr std::uint32_t kPhotonCapacity = 1U << 16U;
 
     [[nodiscard]] static std::expected<hyperion::PathTracer, VkResult>
     create(const harmonia::DeviceContext& ctx,
@@ -76,6 +105,8 @@ class PathTracer {
     /// Retire the previous frame before changing sampling capacity/resizing.
     void setConfig(const Config& config) noexcept;
     void onResize(VkExtent2D newExtent) noexcept;
+    /// Restart the r_k schedule with the owning accumulation epoch, never from a raw frame index.
+    void resetPhotonProgress() noexcept { m_photonProgress = 0; }
     /// Queried only after the previous submission has retired. Ready includes
     /// full-slot validation AND HDR resolve; no pending work enters accumulation.
     [[nodiscard]] std::expected<bool, VkResult> frameReady() const noexcept;
@@ -89,8 +120,20 @@ class PathTracer {
                                const harmonia::core::Image& hdrImage,
                                const harmonia::core::Image& gNormal,
                                const harmonia::core::Image& gDepth) noexcept;
-    void pushFrameConstants(VkCommandBuffer cmd, const hyperion::Scene& scene, std::uint32_t frameIndex) noexcept;
+    void pushFrameConstants(VkCommandBuffer cmd,
+                            const hyperion::Scene& scene,
+                            std::uint32_t frameIndex,
+                            std::uint32_t photonMode = 0,
+                            std::uint32_t sortBlock = 0,
+                            std::uint32_t sortDistance = 0) noexcept;
     void dispatchRays(VkCommandBuffer cmd) noexcept;
+    [[nodiscard]] VkResult resetPhotonWork(const hyperion::Scene& scene);
+    [[nodiscard]] VkResult
+    recordPhotonTrace(VkCommandBuffer cmd, const hyperion::Scene& scene, std::uint32_t frameIndex, bool resume);
+    [[nodiscard]] VkResult
+    recordPhotonSort(VkCommandBuffer cmd, const hyperion::Scene& scene, std::uint32_t frameIndex);
+    [[nodiscard]] VkResult
+    recordCameraAndSms(VkCommandBuffer cmd, const hyperion::Scene& scene, std::uint32_t frameIndex);
 
     void updateIndirectBuffer() noexcept;
     [[nodiscard]] VkResult resetSmsWork();
@@ -103,6 +146,16 @@ class PathTracer {
     Config m_config;
     harmonia::core::Buffer m_cameraBuffer{};
     harmonia::core::Buffer m_indirectDispatchBuffer{}; ///< GPU buffer for VkTraceRaysIndirectCommand2KHR (B2).
+    harmonia::core::Buffer m_photonDispatchBuffer{};
+    harmonia::core::Buffer m_photonRecords{};
+    harmonia::core::Buffer m_photonStatus{};
+    harmonia::core::Buffer m_photonPaths{};
+    harmonia::core::UniquePipeline m_photonSortPipeline{};
+    harmonia::core::UniquePipeline m_photonControlPipeline{};
+    std::uint32_t m_photonProgress = 0;
+    float m_photonInitialRadius = 0.0F;
+    bool m_photonReady = false;
+    bool m_photonFinalized = false;
     VkStridedDeviceAddressRegionKHR m_raygen{};
     VkStridedDeviceAddressRegionKHR m_miss{};
     VkStridedDeviceAddressRegionKHR m_hit{};
@@ -113,6 +166,8 @@ class PathTracer {
     bool m_priorActive = false;
     VkResult m_frameError = VK_SUCCESS;
     bool m_frameRecorded = false;
+    const hyperion::Scene* m_scene = nullptr;
+    std::uint32_t m_frameIndex = 0;
 };
 } // namespace hyperion
 #endif // HYPERION_RENDERER_PATHTRACER_HPP

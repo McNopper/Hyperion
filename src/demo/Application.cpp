@@ -160,6 +160,11 @@ bool hyperion::Application::onSceneLoaded(const harmonia::scene::SceneLoader::Sc
         harmonia::core::Logger::error("hyperion::Scene build failed: VkResult {}", static_cast<int>(result));
         return false;
     }
+    if (m_demoConfig.photonEnabled &&
+        (m_scene.hasAnimation() || m_scene.hasSkins() || m_scene.hasMorphs() || config().sequenceFrames != 0U)) {
+        harmonia::core::Logger::error("Progressive volume photons currently require a static, single-epoch capture");
+        return false;
+    }
     harmonia::core::Logger::info("hyperion::Scene built (BLAS+TLAS)");
 
     // ANI4+ANI5 renderer half: the shared GPU deformation pass (skinned or
@@ -215,7 +220,9 @@ bool hyperion::Application::onSceneLoaded(const harmonia::scene::SceneLoader::Sc
                                      .workingColorSpace = workingColorSpace(),
                                      .serEnabled = deviceContext().serSupported,
                                      .hazeDensity = sceneConfig.hazeDensity.value_or(0.0f),
-                                     .hazeHeight = sceneConfig.hazeHeight.value_or(0.0f)},
+                                     .hazeHeight = sceneConfig.hazeHeight.value_or(0.0f),
+                                     .photonEmissionCount = m_demoConfig.photonEnabled ? m_demoConfig.photonCount : 0U,
+                                     .photonRadiusScale = m_demoConfig.photonRadiusScale},
         m_shaderDir);
     if (!tracer) {
         harmonia::core::Logger::error("hyperion::PathTracer creation failed: VkResult {}",

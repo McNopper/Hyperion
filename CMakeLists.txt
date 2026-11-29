@@ -252,6 +252,8 @@ set(HYPERION_ENTRY_SHADERS
     sms_sample.slang
     sms_resolve.slang
     sms_prior_build.slang
+    photon_sort.slang
+    photon_control.slang
 )
 
 # Per-band sources (AR2), bottom-up. Everything common lives in Harmonia, the

@@ -1,9 +1,14 @@
 #include "hyperion/renderer/PathTracer.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <slang-math/slang-math.hpp>
 
 #include "harmonia/core/Logger.hpp"
+#include "harmonia/core/PipelineBinaryCache.hpp"
+#include "harmonia/core/ShaderModule.hpp"
 #include "harmonia/renderer/Descriptors.hpp"
 #include "harmonia/renderer/Pipeline.hpp"
 #include "harmonia/vulkan_init/PhysicalDevice.hpp"
@@ -12,6 +17,106 @@
 namespace hyperion {
 
 static_assert(sizeof(harmonia::PushConstants) <= harmonia::vulkan_init::kRequiredPushConstantsSize);
+static_assert(sizeof(hyperion::FramePushConstants) == 136);
+
+namespace {
+struct PhotonStatusUpload {
+    std::array<std::uint32_t, 4> counters{};
+    sm::float4 boundsCenterRadius{};
+    std::uint32_t pendingPaths = 0;
+    sm::uint3 _pad{};
+    std::uint32_t frameStatus = 0;
+    std::uint32_t error = 0;
+    sm::uint2 _pad2{};
+};
+static_assert(sizeof(PhotonStatusUpload) == 64);
+
+struct PhotonFrameCompletion {
+    std::uint32_t status = 0;
+    std::uint32_t error = 0;
+};
+static_assert(sizeof(PhotonFrameCompletion) == 8);
+
+enum class PhotonFrameStatus : std::uint32_t {
+    Pending = 0,
+    Complete = 1,
+    Failed = 2,
+};
+
+struct PhotonPathStateUpload {
+    sm::float3 throughput;
+    std::uint32_t depth;
+    sm::float3 origin;
+    std::uint32_t active;
+    sm::float3 direction;
+    std::uint32_t passedThrough;
+    std::array<std::uint32_t, 3> seed;
+    std::uint32_t eventIndex;
+    sm::float3 mediumSigmaT;
+    std::uint32_t insideMedium;
+    sm::float3 mediumAlbedo;
+    float mediumG;
+    float mediumEta;
+    std::array<std::uint32_t, 3> pad;
+};
+static_assert(sizeof(PhotonPathStateUpload) == 112);
+
+void bufferBarrier(VkCommandBuffer cmd,
+                   VkBuffer buffer,
+                   VkPipelineStageFlags2 srcStage,
+                   VkAccessFlags2 srcAccess,
+                   VkPipelineStageFlags2 dstStage,
+                   VkAccessFlags2 dstAccess) noexcept {
+    const VkBufferMemoryBarrier2 barrier{.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+                                         .pNext = nullptr,
+                                         .srcStageMask = srcStage,
+                                         .srcAccessMask = srcAccess,
+                                         .dstStageMask = dstStage,
+                                         .dstAccessMask = dstAccess,
+                                         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                         .buffer = buffer,
+                                         .offset = 0,
+                                         .size = VK_WHOLE_SIZE};
+    const VkDependencyInfo dependency{.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                                      .pNext = nullptr,
+                                      .dependencyFlags = 0,
+                                      .memoryBarrierCount = 0,
+                                      .pMemoryBarriers = nullptr,
+                                      .bufferMemoryBarrierCount = 1,
+                                      .pBufferMemoryBarriers = &barrier,
+                                      .imageMemoryBarrierCount = 0,
+                                      .pImageMemoryBarriers = nullptr};
+    vkCmdPipelineBarrier2(cmd, &dependency);
+}
+
+std::expected<harmonia::core::UniquePipeline, VkResult> createComputePipeline(const harmonia::DeviceContext& ctx,
+                                                                              VkPipelineLayout layout,
+                                                                              const std::filesystem::path& path,
+                                                                              const char* debugName) {
+    auto rawModule = harmonia::core::createShaderModule(ctx.device, path);
+    if (!rawModule)
+        return std::unexpected(rawModule.error());
+    const harmonia::core::UniqueShaderModule module{ctx.device, *rawModule};
+    const VkComputePipelineCreateInfo info{.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                           .pNext = nullptr,
+                                           .flags = 0,
+                                           .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                     .pNext = nullptr,
+                                                     .flags = 0,
+                                                     .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                     .module = *rawModule,
+                                                     .pName = "main",
+                                                     .pSpecializationInfo = nullptr},
+                                           .layout = layout,
+                                           .basePipelineHandle = VK_NULL_HANDLE,
+                                           .basePipelineIndex = -1};
+    auto pipeline = harmonia::core::PipelineBinaryCache::computePipeline(ctx, info, debugName);
+    if (!pipeline)
+        return std::unexpected(pipeline.error());
+    return harmonia::core::UniquePipeline{ctx.device, *pipeline};
+}
+} // namespace
 
 // VK_EXT_ray_tracing_invocation_reorder runtime command. Not yet in the SDK volk/headers
 // on all toolchains, so load it dynamically and fall back to a no-op if unavailable.
@@ -26,6 +131,11 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
                              harmonia::renderer::Descriptors& descriptors,
                              const Config& config,
                              const std::filesystem::path& shaderDirectory) {
+    if (config.photonEmissionCount > PathTracer::kPhotonCapacity ||
+        (config.photonEmissionCount != 0U &&
+         (!std::isfinite(config.photonRadiusScale) || config.photonRadiusScale <= 0.0F))) {
+        return std::unexpected(VK_ERROR_INITIALIZATION_FAILED);
+    }
     auto cameraBuffer =
         harmonia::core::Buffer::create(ctx,
                                        sizeof(harmonia::CameraData),
@@ -48,6 +158,19 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
     }
     indirectDispatchBuffer = std::move(*indirectBuf);
 
+    harmonia::core::Buffer photonDispatchBuffer{};
+    if (config.photonEmissionCount != 0U) {
+        auto photonBuf = harmonia::core::Buffer::create(ctx,
+                                                        sizeof(VkTraceRaysIndirectCommand2KHR),
+                                                        VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                                                            VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                                        VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                                                        "hyperion.photonIndirectDispatch");
+        if (!photonBuf)
+            return std::unexpected(photonBuf.error());
+        photonDispatchBuffer = std::move(*photonBuf);
+    }
+
     hyperion::PathTracer tracer;
     tracer.m_ctx = &ctx;
     tracer.m_rtPipeline = pipeline.rtPipeline();
@@ -58,6 +181,7 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
     tracer.m_shaderDirectory = shaderDirectory.empty() ? std::filesystem::path(HYPERION_SHADER_DIR) : shaderDirectory;
     tracer.m_cameraBuffer = std::move(*cameraBuffer);
     tracer.m_indirectDispatchBuffer = std::move(indirectDispatchBuffer);
+    tracer.m_photonDispatchBuffer = std::move(photonDispatchBuffer);
     tracer.m_raygen = sbt.raygenRegion();
     tracer.m_miss = sbt.missRegion();
     tracer.m_hit = sbt.hitRegion();
@@ -80,25 +204,22 @@ VkResult hyperion::PathTracer::render(VkCommandBuffer cmd,
         m_frameError = VK_ERROR_INITIALIZATION_FAILED;
         return m_frameError;
     }
+    m_scene = &scene;
+    m_frameIndex = frameIndex;
 
-    writeFrameDescriptors(cmd, scene, camera, frameIndex, hdrImage, gNormal, gDepth);
-    pushFrameConstants(cmd, scene, frameIndex);
-
-    if (m_config.serEnabled) {
-        auto* setMode = reinterpret_cast<PFN_vkCmdSetRayTracingInvocationReorderModeEXT>(
-            vkGetDeviceProcAddr(m_ctx->device, "vkCmdSetRayTracingInvocationReorderModeEXT"));
-        if (setMode != nullptr) {
-            setMode(cmd, VK_RAY_TRACING_INVOCATION_REORDER_MODE_REORDER_EXT);
-        }
+    if (m_config.photonEmissionCount != 0U && !m_photonReady) {
+        m_frameError = resetPhotonWork(scene);
+        if (m_frameError != VK_SUCCESS)
+            return m_frameError;
     }
 
-    dispatchRays(cmd);
-    if (m_priorActive)
-        vkCmdFillBuffer(cmd, m_priorBuffer.handle(), 0, VK_WHOLE_SIZE, 0);
-    m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
-    m_frameError = m_sms.recordBegin(cmd);
-    if (m_frameError == VK_SUCCESS)
-        m_frameError = m_sms.recordBatch(cmd);
+    writeFrameDescriptors(cmd, scene, camera, frameIndex, hdrImage, gNormal, gDepth);
+    if (m_config.photonEmissionCount != 0U) {
+        m_photonFinalized = false;
+        m_frameError = recordPhotonTrace(cmd, scene, frameIndex, false);
+    } else {
+        m_frameError = recordCameraAndSms(cmd, scene, frameIndex);
+    }
     m_frameRecorded = m_frameError == VK_SUCCESS;
     return m_frameError;
 }
@@ -123,29 +244,70 @@ void hyperion::PathTracer::writeFrameDescriptors(VkCommandBuffer cmd,
 
 void hyperion::PathTracer::pushFrameConstants(VkCommandBuffer cmd,
                                               const hyperion::Scene& scene,
-                                              std::uint32_t frameIndex) noexcept {
-    const harmonia::PushConstants pushConstants{
-        .frameIndex = frameIndex,
-        .maxDepth = m_config.maxDepth,
-        .rngSeed = m_config.rngSeed,
-        .envLuminanceScale = m_config.envLuminance,
-        .lightCount = scene.lightCount(),
-        .analyticLightCount = scene.analyticLightCount(),
-        .outputColorSpace = static_cast<std::uint32_t>(m_config.outputColorSpace),
-        .samplesPerPixel = m_config.samplesPerPixel,
-        .hasEnvMap = m_config.hasEnvMap,
-        .emissiveTriangleCount = scene.emissiveTriangleCount(),
-        .envImportanceWidth = m_config.envImportanceWidth,
-        .envImportanceHeight = m_config.envImportanceHeight,
-        .tonemapper = static_cast<std::uint32_t>(m_config.tonemapper),
-        .workingColorSpace = static_cast<std::uint32_t>(m_config.workingColorSpace),
-        // Off mode: the shaders treat resolution 0 as "no SMS" (no slot init, no collection).
-        .smsPartitionResolution = m_config.smsEnabled ? m_config.smsPartitionResolution : 0u,
-        .smsWork = m_sms.workBuffer().deviceAddress(),
-        .hazeDensity = m_config.hazeDensity,
-        .hazeHeight = m_config.hazeHeight,
+                                              std::uint32_t frameIndex,
+                                              std::uint32_t photonMode,
+                                              std::uint32_t sortBlock,
+                                              std::uint32_t sortDistance) noexcept {
+    const bool photons = m_config.photonEmissionCount != 0U;
+    const float radius =
+        photons ? m_photonInitialRadius * std::pow(static_cast<float>(m_photonProgress) + 1.0F, -0.25F) : 0.0F;
+    const FramePushConstants pushConstants{
+        .shared =
+            harmonia::PushConstants{
+                .frameIndex = frameIndex,
+                .maxDepth = m_config.maxDepth,
+                .rngSeed = m_config.rngSeed,
+                .envLuminanceScale = m_config.envLuminance,
+                .lightCount = scene.lightCount(),
+                .analyticLightCount = scene.analyticLightCount(),
+                .outputColorSpace = static_cast<std::uint32_t>(m_config.outputColorSpace),
+                .samplesPerPixel = m_config.samplesPerPixel,
+                .hasEnvMap = m_config.hasEnvMap,
+                .emissiveTriangleCount = scene.emissiveTriangleCount(),
+                .envImportanceWidth = m_config.envImportanceWidth,
+                .envImportanceHeight = m_config.envImportanceHeight,
+                .tonemapper = static_cast<std::uint32_t>(m_config.tonemapper),
+                .workingColorSpace = static_cast<std::uint32_t>(m_config.workingColorSpace),
+                // Off mode: the shaders treat resolution 0 as "no SMS" (no slot init, no collection).
+                .smsPartitionResolution = m_config.smsEnabled ? m_config.smsPartitionResolution : 0u,
+                .smsWork = m_sms.workBuffer().deviceAddress(),
+                .hazeDensity = m_config.hazeDensity,
+                .hazeHeight = m_config.hazeHeight,
+            },
+        .photonRecords = m_photonRecords.deviceAddress(),
+        .photonStatus = m_photonStatus.deviceAddress(),
+        .photonEmissionCount = m_config.photonEmissionCount,
+        .photonCapacity = photons ? kPhotonCapacity : 0U,
+        .photonRadius = radius,
+        .photonMode = photonMode,
+        .photonProgressOrSortBlock = photonMode == 2U ? sortBlock : m_photonProgress,
+        .photonFlagsOrSortDistance = photonMode == 2U ? sortDistance : (photons ? 1U : 0U),
+        .photonPaths = m_photonPaths.deviceAddress(),
     };
-    vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(harmonia::PushConstants), &pushConstants);
+    vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(pushConstants), &pushConstants);
+}
+
+VkResult
+hyperion::PathTracer::recordCameraAndSms(VkCommandBuffer cmd, const hyperion::Scene& scene, std::uint32_t frameIndex) {
+    if (m_config.serEnabled) {
+        auto* setMode = reinterpret_cast<PFN_vkCmdSetRayTracingInvocationReorderModeEXT>(
+            vkGetDeviceProcAddr(m_ctx->device, "vkCmdSetRayTracingInvocationReorderModeEXT"));
+        if (setMode != nullptr)
+            setMode(cmd, VK_RAY_TRACING_INVOCATION_REORDER_MODE_REORDER_EXT);
+    }
+
+    // The optional sort binds a compute pipeline; always restore the RT pipeline and camera mode.
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_rtPipeline);
+    m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
+    pushFrameConstants(cmd, scene, frameIndex);
+    dispatchRays(cmd);
+    if (m_priorActive)
+        vkCmdFillBuffer(cmd, m_priorBuffer.handle(), 0, VK_WHOLE_SIZE, 0);
+    m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
+    VkResult result = m_sms.recordBegin(cmd);
+    if (result == VK_SUCCESS)
+        result = m_sms.recordBatch(cmd);
+    return result;
 }
 
 void hyperion::PathTracer::dispatchRays(VkCommandBuffer cmd) noexcept {
@@ -155,16 +317,255 @@ void hyperion::PathTracer::dispatchRays(VkCommandBuffer cmd) noexcept {
     pfnTraceRaysIndirect2(cmd, m_indirectDispatchBuffer.deviceAddress());
 }
 
+VkResult hyperion::PathTracer::resetPhotonWork(const hyperion::Scene& scene) {
+    m_photonReady = false;
+    m_photonFinalized = false;
+    m_photonProgress = 0;
+    if (m_config.photonEmissionCount == 0U)
+        return VK_SUCCESS;
+    if (m_config.photonEmissionCount > kPhotonCapacity || m_config.hasEnvMap == 0U ||
+        m_config.envImportanceWidth == 0U || m_config.envImportanceHeight == 0U || scene.analyticLightCount() != 0U ||
+        scene.hasEmission()) {
+        // This slice owns environment-only transport. Other authored emitters must never vanish.
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    }
+    if (scene.instances().empty())
+        return VK_ERROR_INITIALIZATION_FAILED;
+
+    sm::float3 lower{0.0F};
+    sm::float3 upper{0.0F};
+    bool first = true;
+    for (const auto& instance : scene.instances()) {
+        if (instance.meshIndex >= scene.meshes().size())
+            return VK_ERROR_INITIALIZATION_FAILED;
+        const harmonia::scene::Aabb world = harmonia::scene::worldAabbFromInstance(
+            scene.meshes()[instance.meshIndex]->objectAabb(), instance.transform);
+        if (first) {
+            lower = world.min;
+            upper = world.max;
+            first = false;
+        } else {
+            lower = sm::min(lower, world.min);
+            upper = sm::max(upper, world.max);
+        }
+    }
+    const sm::float3 center = (lower + upper) * 0.5F;
+    const float boundsRadius = sm::length(upper - lower) * 0.5F;
+    m_photonInitialRadius = boundsRadius * m_config.photonRadiusScale;
+    if (!(boundsRadius > 0.0F) || !std::isfinite(boundsRadius) || !(m_photonInitialRadius > 0.0F) ||
+        !std::isfinite(m_photonInitialRadius))
+        return VK_ERROR_INITIALIZATION_FAILED;
+
+    auto records =
+        harmonia::core::Buffer::create(*m_ctx,
+                                       VkDeviceSize{kPhotonCapacity} * 64U,
+                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                       VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+                                       "hyperion.photonRecords");
+    if (!records)
+        return records.error();
+    auto status =
+        harmonia::core::Buffer::create(*m_ctx,
+                                       sizeof(PhotonStatusUpload),
+                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                       VMA_MEMORY_USAGE_GPU_TO_CPU,
+                                       "hyperion.photonStatus");
+    if (!status)
+        return status.error();
+    if (status->mappedData() == nullptr)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    auto paths =
+        harmonia::core::Buffer::create(*m_ctx,
+                                       VkDeviceSize{m_config.photonEmissionCount} * sizeof(PhotonPathStateUpload),
+                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                       VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+                                       "hyperion.photonPaths");
+    if (!paths)
+        return paths.error();
+    if (!m_photonDispatchBuffer.isValid()) {
+        auto dispatch = harmonia::core::Buffer::create(*m_ctx,
+                                                       sizeof(VkTraceRaysIndirectCommand2KHR),
+                                                       VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                                                           VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                                       VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                                                       "hyperion.photonIndirectDispatch");
+        if (!dispatch)
+            return dispatch.error();
+        m_photonDispatchBuffer = std::move(*dispatch);
+    }
+    const PhotonStatusUpload initial{.boundsCenterRadius = sm::float4{center, boundsRadius}};
+    status->uploadData(&initial, sizeof(initial), 0);
+
+    auto sort =
+        createComputePipeline(*m_ctx, m_pipelineLayout, m_shaderDirectory / "photon_sort.spv", "hyperion.photonSort");
+    if (!sort)
+        return sort.error();
+    auto control = createComputePipeline(
+        *m_ctx, m_pipelineLayout, m_shaderDirectory / "photon_control.spv", "hyperion.photonControl");
+    if (!control)
+        return control.error();
+
+    m_photonRecords = std::move(*records);
+    m_photonStatus = std::move(*status);
+    m_photonPaths = std::move(*paths);
+    m_photonSortPipeline = std::move(*sort);
+    m_photonControlPipeline = std::move(*control);
+    updateIndirectBuffer();
+    m_photonFinalized = false;
+    m_photonReady = true;
+    return VK_SUCCESS;
+}
+
+VkResult hyperion::PathTracer::recordPhotonTrace(VkCommandBuffer cmd,
+                                                 const hyperion::Scene& scene,
+                                                 std::uint32_t frameIndex,
+                                                 bool resume) {
+    if (cmd == VK_NULL_HANDLE || !m_photonReady || m_photonPaths.handle() == VK_NULL_HANDLE ||
+        m_photonControlPipeline == VK_NULL_HANDLE)
+        return VK_ERROR_INITIALIZATION_FAILED;
+
+    if (!resume) {
+        bufferBarrier(cmd,
+                      m_photonRecords.handle(),
+                      VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                      VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                      VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                      VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        bufferBarrier(cmd,
+                      m_photonStatus.handle(),
+                      VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                      VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                      VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                      VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        vkCmdFillBuffer(cmd, m_photonRecords.handle(), 0, VK_WHOLE_SIZE, 0xFFFFFFFFU);
+        vkCmdFillBuffer(cmd, m_photonStatus.handle(), 0, 4U * sizeof(std::uint32_t), 0U);
+        vkCmdFillBuffer(
+            cmd, m_photonStatus.handle(), offsetof(PhotonStatusUpload, pendingPaths), sizeof(std::uint32_t), 0U);
+    } else {
+        bufferBarrier(cmd,
+                      m_photonStatus.handle(),
+                      VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                      VK_ACCESS_2_SHADER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                      VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        vkCmdFillBuffer(
+            cmd, m_photonStatus.handle(), offsetof(PhotonStatusUpload, pendingPaths), sizeof(std::uint32_t), 0U);
+    }
+    bufferBarrier(cmd,
+                  m_photonPaths.handle(),
+                  VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+                  VK_ACCESS_2_SHADER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+                  VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    bufferBarrier(cmd,
+                  m_photonStatus.handle(),
+                  VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                  VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+                  VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    if (!resume) {
+        bufferBarrier(cmd,
+                      m_photonRecords.handle(),
+                      VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                      VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+                      VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    }
+
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_rtPipeline);
+    m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
+    pushFrameConstants(cmd, scene, frameIndex, resume ? 3U : 1U);
+    static auto traceIndirect = reinterpret_cast<PFN_vkCmdTraceRaysIndirect2KHR>(
+        vkGetDeviceProcAddr(m_ctx->device, "vkCmdTraceRaysIndirect2KHR"));
+    if (traceIndirect == nullptr)
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+    traceIndirect(cmd, m_photonDispatchBuffer.deviceAddress());
+    bufferBarrier(cmd,
+                  m_photonStatus.handle(),
+                  VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+                  VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_photonControlPipeline);
+    pushFrameConstants(cmd, scene, frameIndex, 4U);
+    vkCmdDispatch(cmd, 1U, 1U, 1U);
+    bufferBarrier(cmd,
+                  m_photonStatus.handle(),
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_HOST_BIT,
+                  VK_ACCESS_2_HOST_READ_BIT);
+    return VK_SUCCESS;
+}
+
+VkResult
+hyperion::PathTracer::recordPhotonSort(VkCommandBuffer cmd, const hyperion::Scene& scene, std::uint32_t frameIndex) {
+    if (cmd == VK_NULL_HANDLE || !m_photonReady || m_photonSortPipeline == VK_NULL_HANDLE)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    bufferBarrier(cmd,
+                  m_photonRecords.handle(),
+                  VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
+                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    bufferBarrier(cmd,
+                  m_photonStatus.handle(),
+                  VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
+                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_photonSortPipeline);
+    for (std::uint32_t block = 2U; block <= kPhotonCapacity; block <<= 1U) {
+        for (std::uint32_t distance = block >> 1U; distance != 0U; distance >>= 1U) {
+            pushFrameConstants(cmd, scene, frameIndex, 2U, block, distance);
+            vkCmdDispatch(cmd, kPhotonCapacity / 64U, 1U, 1U);
+            bufferBarrier(cmd,
+                          m_photonRecords.handle(),
+                          VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                          VK_ACCESS_2_SHADER_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                          VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+        }
+    }
+    bufferBarrier(cmd,
+                  m_photonRecords.handle(),
+                  VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
+                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+                  VK_ACCESS_2_SHADER_READ_BIT);
+    bufferBarrier(cmd,
+                  m_photonStatus.handle(),
+                  VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
+                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_HOST_BIT,
+                  VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_HOST_READ_BIT);
+    return VK_SUCCESS;
+}
+
 void hyperion::PathTracer::setConfig(const Config& config) noexcept {
     m_config = config;
-    if (config.smsPartitionResolution == 0 || config.smsPartitionResolution > 32)
+    m_photonReady = false;
+    m_photonFinalized = false;
+    m_photonProgress = 0;
+    if (config.smsPartitionResolution == 0 || config.smsPartitionResolution > 32 ||
+        config.photonEmissionCount > kPhotonCapacity ||
+        (config.photonEmissionCount != 0U &&
+         (!std::isfinite(config.photonRadiusScale) || config.photonRadiusScale <= 0.0F)))
         m_frameError = VK_ERROR_INITIALIZATION_FAILED;
+    updateIndirectBuffer();
     if (m_ctx != nullptr && m_frameError == VK_SUCCESS)
         m_frameError = resetSmsWork();
 }
 
 void hyperion::PathTracer::onResize(VkExtent2D newExtent) noexcept {
     m_extent = newExtent;
+    m_photonProgress = 0;
     if (m_ctx == nullptr)
         return;
     updateIndirectBuffer();
@@ -229,6 +630,25 @@ std::expected<bool, VkResult> hyperion::PathTracer::frameReady() const noexcept 
         return std::unexpected(m_frameError);
     if (!m_frameRecorded)
         return std::unexpected(VK_ERROR_INITIALIZATION_FAILED);
+    if (m_config.photonEmissionCount != 0U) {
+        // Raw record/path counts stay GPU-resident; only this completion pair crosses the host ABI.
+        PhotonFrameCompletion photon;
+        if (const VkResult result =
+                m_photonStatus.readData(&photon, sizeof(photon), offsetof(PhotonStatusUpload, frameStatus));
+            result != VK_SUCCESS)
+            return std::unexpected(result);
+        if (photon.status > static_cast<std::uint32_t>(PhotonFrameStatus::Failed) ||
+            (photon.status == static_cast<std::uint32_t>(PhotonFrameStatus::Failed)) != (photon.error != 0U))
+            return std::unexpected(VK_ERROR_UNKNOWN);
+        if (photon.status == static_cast<std::uint32_t>(PhotonFrameStatus::Failed)) {
+            harmonia::core::Logger::error("Photon logical frame failed: GPU error bits {}", photon.error);
+            return std::unexpected(VK_ERROR_UNKNOWN);
+        }
+        if (!m_photonFinalized)
+            return false;
+        if (photon.status != static_cast<std::uint32_t>(PhotonFrameStatus::Complete))
+            return std::unexpected(VK_ERROR_UNKNOWN);
+    }
     const auto status = m_sms.completion();
     if (!status)
         return std::unexpected(status.error());
@@ -244,6 +664,36 @@ VkResult hyperion::PathTracer::recordContinuation(VkCommandBuffer cmd) noexcept 
         return m_frameError;
     if (!m_frameRecorded || cmd == VK_NULL_HANDLE)
         return VK_ERROR_INITIALIZATION_FAILED;
+    if (m_config.photonEmissionCount != 0U && !m_photonFinalized) {
+        if (m_scene == nullptr)
+            return VK_ERROR_INITIALIZATION_FAILED;
+        PhotonFrameCompletion photon;
+        m_frameError = m_photonStatus.readData(&photon, sizeof(photon), offsetof(PhotonStatusUpload, frameStatus));
+        if (m_frameError != VK_SUCCESS)
+            return m_frameError;
+        if (photon.status > static_cast<std::uint32_t>(PhotonFrameStatus::Failed) ||
+            (photon.status == static_cast<std::uint32_t>(PhotonFrameStatus::Failed)) != (photon.error != 0U)) {
+            m_frameError = VK_ERROR_UNKNOWN;
+            return m_frameError;
+        }
+        if (photon.status == static_cast<std::uint32_t>(PhotonFrameStatus::Failed)) {
+            harmonia::core::Logger::error("Photon continuation failed: GPU error bits {}", photon.error);
+            m_frameError = VK_ERROR_UNKNOWN;
+            return m_frameError;
+        }
+        if (photon.status == static_cast<std::uint32_t>(PhotonFrameStatus::Pending)) {
+            m_frameError = recordPhotonTrace(cmd, *m_scene, m_frameIndex, true);
+            return m_frameError;
+        }
+        m_frameError = recordPhotonSort(cmd, *m_scene, m_frameIndex);
+        if (m_frameError == VK_SUCCESS)
+            m_frameError = recordCameraAndSms(cmd, *m_scene, m_frameIndex);
+        if (m_frameError == VK_SUCCESS) {
+            m_photonFinalized = true;
+            ++m_photonProgress;
+        }
+        return m_frameError;
+    }
     m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
     m_frameError = m_sms.recordBatch(cmd);
     return m_frameError;
@@ -266,6 +716,11 @@ void hyperion::PathTracer::updateIndirectBuffer() noexcept {
     indirectCmd.height = m_extent.height;
     indirectCmd.depth = 1;
     m_indirectDispatchBuffer.uploadData(&indirectCmd, sizeof(indirectCmd), 0);
+    if (m_photonDispatchBuffer.isValid()) {
+        indirectCmd.width = m_config.photonEmissionCount;
+        indirectCmd.height = 1U;
+        m_photonDispatchBuffer.uploadData(&indirectCmd, sizeof(indirectCmd), 0);
+    }
 }
 
 } // namespace hyperion

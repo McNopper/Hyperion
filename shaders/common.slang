@@ -1,5 +1,6 @@
 import rng;
 import sms_types;
+import photon_types;
 __exported import gpu_types;
 
 /// Hyperion-specific per-instance GPU layout (std430, 32 bytes).
@@ -16,6 +17,18 @@ struct CameraData {
     float    exposure;   ///< pre-computed: 1 / (1.2 * 2^EV100)
     float    _padCam[3];
 };
+/// Persistent light-path state for a bounded medium chunk. Only active=true paths are resumed.
+/// The 16-byte field grouping is mirrored by PhotonPathStateUpload in PathTracer.cpp.
+struct PhotonPathState {
+    float3 throughput; uint depth;
+    float3 origin; uint active;
+    float3 direction; uint passedThrough;
+    RngState seed; uint eventIndex;
+    float3 mediumSigmaT; uint insideMedium;
+    float3 mediumAlbedo; float mediumG;
+    float mediumEta; uint3 _pad;
+};
+
 struct PushConstants {
     uint  frameIndex;
     uint  maxDepth;
@@ -35,6 +48,17 @@ struct PushConstants {
     SmsWorkRecord* smsWork;
     float hazeDensity;           ///< [haze] extinction per metre at height zero; 0 = no haze
     float hazeHeight;            ///< [haze] metres at which the extinction has fallen to 1/e
+    float glareStrength;         ///< shared C++ prefix; consumed by the host tone mapper
+    uint  _padShared;
+    PhotonRecord* photonRecords;
+    PhotonStatus* photonStatus;
+    uint  photonEmissionCount;   ///< fixed emitted paths per iteration; zero disables photons
+    uint  photonCapacity;        ///< power-of-two record capacity
+    float photonRadius;          ///< r_k = r_0 (k+1)^(-1/4), evaluated on the host
+    uint  photonMode;            ///< 0 camera, 1 new paths, 2 sort, 3 resume, 4 publish status
+    uint  photonProgressOrSortBlock;
+    uint  photonFlagsOrSortDistance; ///< camera/trace bit0=enabled; sort=distance
+    PhotonPathState* photonPaths;
 };
 
 [raypayload]
@@ -72,6 +96,9 @@ struct RayPayload {
     // Set by the closest-hit and the miss shader of the first segment; the ray
     // generation reads it for the distance haze.
     float  primaryT      : read(caller)            : write(caller, closesthit, miss);
+    bool   photonPass    : read(closesthit, miss)  : write(caller);
+    uint   photonIndex   : read(miss)              : write(caller);
+    uint   photonEventIndex : read(caller, miss)   : write(caller, miss);
 };
 
 /// Shadow-ray payload. `transmittance` is the running ∏(1-α) accumulated by the

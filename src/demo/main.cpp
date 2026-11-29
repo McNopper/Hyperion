@@ -1,4 +1,7 @@
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <string>
 
 #include "demo/Application.hpp"
 #include "harmonia/app/App.hpp"
@@ -15,6 +18,25 @@ bool consumeValue(int& index, int argc, char* const argv[], std::string_view opt
         return harmonia::app::CliParser::parseUint32(argv[index], outValue);
     }
     return false;
+}
+
+bool consumeFloatValue(int& index, int argc, char* const argv[], std::string_view option, float& outValue) {
+    std::string_view text;
+    const std::string_view arg = argv[index];
+    if (arg.starts_with(option) && arg.size() > option.size() && arg[option.size()] == '=') {
+        text = arg.substr(option.size() + 1);
+    } else if (arg == option && (index + 1) < argc) {
+        text = argv[++index];
+    } else {
+        return false;
+    }
+    const std::string owned(text);
+    char* end = nullptr;
+    const float parsed = std::strtof(owned.c_str(), &end);
+    if (end != owned.c_str() + owned.size())
+        return false;
+    outValue = parsed;
+    return true;
 }
 } // namespace
 
@@ -36,6 +58,18 @@ int main(int argc, char* const argv[]) {
         } else if (consumeValue(i, argc, argv, "--depth", value)) {
             demoConfig.maxDepth = value;
             demoConfig.maxDepthExplicit = true;
+        } else if (consumeValue(i, argc, argv, "--photon-count", value)) {
+            if (value == 0U) {
+                harmonia::core::Logger::error("--photon-count must be positive");
+                return 2;
+            }
+            demoConfig.photonCount = value;
+        } else if (float floatValue = 0.0F; consumeFloatValue(i, argc, argv, "--photon-radius-scale", floatValue)) {
+            if (!std::isfinite(floatValue) || floatValue <= 0.0F) {
+                harmonia::core::Logger::error("--photon-radius-scale must be finite and positive");
+                return 2;
+            }
+            demoConfig.photonRadiusScale = floatValue;
         } else if (std::string_view arg = argv[i]; arg == "--sms-mode") {
             // GI-SMS #2: off = ordinary-PT reference. Spatial reuse is Theia-only.
             if (i + 1 >= argc) {
@@ -50,6 +84,20 @@ int main(int argc, char* const argv[]) {
             } else {
                 harmonia::core::Logger::error(
                     "Unknown --sms-mode value: '{}' (expected off or local; reuse is Theia-only)", mode);
+                return 2;
+            }
+        } else if (std::string_view arg = argv[i]; arg == "--photon-mode") {
+            if (i + 1 >= argc) {
+                harmonia::core::Logger::error("--photon-mode requires a value: off or volume");
+                return 2;
+            }
+            const std::string_view mode = argv[++i];
+            if (mode == "off") {
+                demoConfig.photonEnabled = false;
+            } else if (mode == "volume") {
+                demoConfig.photonEnabled = true;
+            } else {
+                harmonia::core::Logger::error("Unknown --photon-mode value: '{}' (expected off or volume)", mode);
                 return 2;
             }
         } else if (harmonia::app::CliParser::applyCommonArg(config, i, argc, argv)) {

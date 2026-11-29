@@ -33,6 +33,9 @@ build/hyperion.exe shaderball_base                                     # interac
 | `--spp <n>` | the scene's `samples_per_pixel`, else 4 | Samples per pixel. A capture accumulates N single-sample frames. |
 | `--depth <n>` | the scene's `max_depth`, else 8 | Maximum number of surface interactions per path. |
 | `--sms-mode <off\|local>` | `local` | `off` renders with ordinary path tracing only, without specular manifold sampling (the reference mode for manifold-sampling comparisons). |
+| `--photon-mode <off\|volume>` | `off` | `volume` enables the static, environment-only progressive volume-photon slice; unsupported emitters and animated/sequence captures fail. |
+| `--photon-count <n>` | `4096` | Light paths per photon iteration, with hard failure at the fixed 65,536-record capacity. |
+| `--photon-radius-scale <f>` | `0.05` | Initial gather radius divided by the static scene bounding-sphere radius. |
 
 Every other flag is parsed by Harmonia; the list is in
 [README.md, Command-line flags](README.md#command-line-flags). There is no `--offscreen` flag:

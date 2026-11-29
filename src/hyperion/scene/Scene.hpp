@@ -78,6 +78,8 @@ class Scene : public harmonia::scene::SceneBase {
     }
     [[nodiscard]] std::uint32_t lightCount() const noexcept { return static_cast<std::uint32_t>(m_lights.size()); }
     [[nodiscard]] std::uint32_t emissiveTriangleCount() const noexcept { return m_emissiveTriangleCount; }
+    /// Includes textured hit-only emitters, which intentionally have no constant NEE triangle.
+    [[nodiscard]] bool hasEmission() const noexcept { return m_hasEmission; }
 
   private:
     /// Per-mesh GPU layout computed in buildSceneBuffers (parallel to m_meshes).
@@ -130,6 +132,7 @@ class Scene : public harmonia::scene::SceneBase {
     harmonia::core::Buffer m_emissiveTriangleBuffer{};
     harmonia::core::Buffer m_emissiveCdfBuffer{};
     std::uint32_t m_emissiveTriangleCount = 0;
+    bool m_hasEmission = false;
 };
 } // namespace hyperion
 #endif // HYPERION_SCENE_SCENE_HPP

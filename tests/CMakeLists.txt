@@ -43,6 +43,7 @@ set(HYPERION_MODULE_TEST_SOURCES
     module/test_frame_sampling.cpp
     module/test_sms_scene.cpp
     module/test_sms_frame.cpp
+    module/test_photon_frame.cpp
 )
 
 add_executable(hyperion_module_tests ${HYPERION_MODULE_TEST_SOURCES})

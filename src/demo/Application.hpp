@@ -39,6 +39,11 @@ class Application final : public harmonia::app::App,
         /// GI-SMS #2 application mode: false selects the ordinary-PT reference
         /// (--sms-mode off). Spatial reuse is Theia-only and rejected at the CLI.
         bool smsEnabled = true;
+        /// Opt-in progressive volume photons. Zero photon energy is never substituted for an
+        /// unsupported emitter: PathTracer rejects those scene domains.
+        bool photonEnabled = false;
+        std::uint32_t photonCount = 4096;
+        float photonRadiusScale = 0.05F;
         std::filesystem::path shaderDir;
     };
 

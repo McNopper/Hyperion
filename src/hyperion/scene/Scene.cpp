@@ -70,8 +70,11 @@ VkResult hyperion::Scene::buildSceneBuffers(const harmonia::DeviceContext& ctx,
                                             const harmonia::core::CommandPool& pool) {
     std::vector<harmonia::GpuMaterial> gpuMaterials;
     gpuMaterials.reserve(std::max<std::size_t>(m_materials.size(), 1));
+    m_hasEmission = false;
     for (const harmonia::scene::Material& material : m_materials) {
-        gpuMaterials.push_back(material.gpu());
+        const harmonia::GpuMaterial& gpu = material.gpu();
+        m_hasEmission = m_hasEmission || gpu.emissionColorLum.w > 0.0F || gpu.baseMetalnessDiffRough.z > 0.5F;
+        gpuMaterials.push_back(gpu);
     }
     if (gpuMaterials.empty()) {
         gpuMaterials.push_back(harmonia::GpuMaterial{});

@@ -2,6 +2,8 @@ import common;
 import math;
 import medium_walk;
 import env;
+import photon_types;
+import photon_map;
 
 [shader("miss")]
 void backgroundMiss(inout RayPayload payload)
@@ -16,10 +18,47 @@ void backgroundMiss(inout RayPayload payload)
             payload.terminated = true;
             return;
         }
+        float3 scatterPos = WorldRayOrigin() + WorldRayDirection() * payload.mediumFreeDist;
+        if (payload.photonPass) {
+            // Deposit the directional incident estimate BEFORE scattering albedo. The collision
+            // density is divided out here; the camera collision supplies its own sigma_s. Continue
+            // with the unchanged full medium event so every higher-order scatter is also stored.
+            PhotonRecord record;
+            record.position = scatterPos;
+            record.photonIndex = payload.photonIndex;
+            record.flux = payload.throughput * mediumFreeFlightWeight(payload.mediumSigmaT,
+                payload.mediumFreeDist);
+            record.eventIndex = payload.photonEventIndex++;
+            record.incidentDirection = normalize(WorldRayDirection());
+            record.emittedCount = pushConst.photonEmissionCount;
+            record.cell = all(isfinite(scatterPos)) ? photonCell(scatterPos, pushConst.photonRadius) : int3(0);
+            record.cellHash = 0u;
+            photonStoreAppend(pushConst.photonRecords, &pushConst.photonStatus.counters[0],
+                pushConst.photonCapacity, record);
+        } else if (pushConst.photonEmissionCount != 0u) {
+            // Unique bidirectional split: the first camera-side volume collision gathers the full
+            // light subpath and terminates. Continuing the random walk as well would double count
+            // exactly the in-scattered tail represented by this gather.
+            float4 gathered = photonGatherVolume(pushConst.photonRecords,
+                &pushConst.photonStatus.counters[0],
+                min(pushConst.photonStatus.counters[kPhotonStatusStored], pushConst.photonCapacity),
+                scatterPos, pushConst.photonRadius, pushConst.photonEmissionCount,
+                -normalize(WorldRayDirection()), payload.mediumG);
+            mediumCollisionWeight(payload.throughput, payload.mediumSigmaT, payload.mediumAlbedo,
+                payload.mediumFreeDist);
+            payload.radiance += payload.throughput * gathered.xyz;
+            payload.terminated = true;
+            return;
+        }
         mediumScatterEvent(payload.throughput, payload.seed, payload.terminated,
                            payload.mediumSigmaT, payload.mediumAlbedo, payload.mediumG,
                            WorldRayOrigin(), WorldRayDirection(), payload.mediumFreeDist,
                            payload.origin, payload.direction);
+        return;
+    }
+
+    if (payload.photonPass) {
+        payload.terminated = true;
         return;
     }
 
