@@ -48,8 +48,9 @@ struct FramePushConstants {
     std::uint32_t photonEmissiveCount = 0;
     VkDeviceAddress photonLightMedia = 0;
     VkDeviceAddress photonEmitterMediumModes = 0;
+    sm::quaternion environmentRotation{0.0F, 0.0F, 0.0F, 1.0F}; ///< map-local direction to world
 };
-static_assert(sizeof(FramePushConstants) == 192);
+static_assert(sizeof(FramePushConstants) == 208);
 static_assert(offsetof(FramePushConstants, photonRecords) == 88);
 static_assert(offsetof(FramePushConstants, photonStatus) == 96);
 static_assert(offsetof(FramePushConstants, photonEmissionCount) == 104);
@@ -62,6 +63,7 @@ static_assert(offsetof(FramePushConstants, photonEnvironmentProbability) == 160)
 static_assert(offsetof(FramePushConstants, photonEmissiveCount) == 172);
 static_assert(offsetof(FramePushConstants, photonLightMedia) == 176);
 static_assert(offsetof(FramePushConstants, photonEmitterMediumModes) == 184);
+static_assert(offsetof(FramePushConstants, environmentRotation) == 192);
 
 class PathTracer {
   public:
@@ -78,6 +80,7 @@ class PathTracer {
         /// machinery stays in place and completes immediately with zero work.
         bool smsEnabled = true;
         float envLuminance = 1.0f;
+        sm::quaternion environmentRotation{0.0F, 0.0F, 0.0F, 1.0F}; ///< map-local direction to world
         harmonia::utils::OutputColorSpace outputColorSpace = harmonia::utils::OutputColorSpace::eHDR10;
         std::uint32_t hasEnvMap = 0;           ///< 1 = IBL env map bound at set1/binding6
         std::uint32_t envImportanceWidth = 0;  ///< CDF grid width; 0 = importance sampling disabled

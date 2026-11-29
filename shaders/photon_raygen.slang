@@ -135,7 +135,7 @@ bool probePhotonSourceMedium(inout RayPayload payload)
         RayDesc ray;
         ray.Origin = payload.origin;
         ray.Direction = payload.direction;
-        ray.TMin = kNullInteractionEpsilon;
+        ray.TMin = 0.0; // every probe continuation origin is already offset once
         ray.TMax = max(remaining - kNullInteractionEpsilon, 0.0);
         TraceRay(tlas, RAY_FLAG_NONE, kInstanceMaskAll, 0, 2, 0, ray, payload);
         if (payload.photonProbeInvalid || !payload.passedThrough) break;
@@ -214,6 +214,7 @@ void traceScenePhotons(bool resume)
         payload.smsCaster = payload.smsCasterMat = 0u;
         payload.smsPrefixSpecular = true;
         payload.primaryT = kInf;
+        payload.matteHoldout = false;
         payload.photonPass = true;
         payload.photonIndex = pathIndex;
         payload.photonEventIndex = saved.eventIndex;
@@ -250,6 +251,7 @@ void traceScenePhotons(bool resume)
         payload.smsCaster = payload.smsCasterMat = 0u;
         payload.smsPrefixSpecular = true;
         payload.primaryT = kInf;
+        payload.matteHoldout = false;
         payload.photonPass = true;
         payload.photonIndex = pathIndex;
         payload.photonEventIndex = 0u;
@@ -280,7 +282,8 @@ void traceScenePhotons(bool resume)
         RayDesc ray;
         ray.Origin = payload.origin;
         ray.Direction = payload.direction;
-        ray.TMin = (wasInMedium || payload.passedThrough) ? kMediumEpsilon : kRayEpsilon;
+        // Source and continuation origins already carry their single numerical offset.
+        ray.TMin = 0.0;
         if (wasInMedium) {
             payload.mediumFreeDist = mediumSampleFreeFlight(payload.mediumSigmaT, payload.mediumAlbedo, payload.seed);
             ray.TMax = payload.mediumFreeDist;

@@ -92,6 +92,15 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     }
 
     GpuInstance instance = instances[hit.instanceIndex];
+    if (payload.depth == 0u && !payload.photonPass && (instance.flags & kInstanceFlagMatte) != 0u) {
+        // Before texture mapping and SMS capture: no emission, receiver work, or continuation may
+        // survive the literal primary holdout. Haze checks matteHoldout in raygen.
+        payload.radiance = 0.0.xxx;
+        payload.terminated = true;
+        payload.passedThrough = false;
+        payload.matteHoldout = true;
+        return;
+    }
     GpuMaterial mat = materials[instance.materialIndex];
     float3 wo = -normalize(WorldRayDirection());
 
@@ -140,6 +149,7 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     surf.coatN = f.coatN; surf.coatT = f.coatT; surf.coatB = f.coatB;
     surf.mat = mat;
     surf.wo  = wo;
+    surf.matte = (instance.flags & kInstanceFlagMatte) != 0u;
 
     PathState state;
     state.radiance       = payload.radiance;
@@ -149,6 +159,7 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     state.terminated     = false;
     state.specularBounce = payload.specularBounce;
     state.passedThrough  = false;
+    state.matteHoldout   = false;
     state.lastBsdfPdf    = payload.lastBsdfPdf;
     state.nextOrigin     = payload.origin;
     state.nextDirection  = payload.direction;
@@ -169,7 +180,7 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
         pushConst.emissiveTriangleCount, emissiveTriangles, emissiveCdf,
         envMarginalCdf, envConditionalCdf,
         pushConst.envImportanceWidth, pushConst.envImportanceHeight,
-        (pushConst.hasEnvMap != 0u), pushConst.envLuminanceScale,
+        (pushConst.hasEnvMap != 0u), pushConst.envLuminanceScale, pushConst.environmentRotation,
         envMap, envSampler,
         lights, pushConst.analyticLightCount, true,
         state);

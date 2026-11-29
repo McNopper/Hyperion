@@ -48,6 +48,7 @@ void pathTracingRaygen()
         payload.terminated     = false;
         payload.specularBounce = false;
         payload.passedThrough  = false;
+        payload.matteHoldout   = false;
         payload.lastBsdfPdf    = 0.0;
         payload.insideMedium   = false;
         payload.mediumSigmaT   = 0.0.xxx;
@@ -93,10 +94,9 @@ void pathTracingRaygen()
             RayDesc ray;
             ray.Origin = payload.origin;
             ray.Direction = payload.direction;
-            // A null interaction (opacity pass-through) and a medium segment both RESUME the
-            // ray rather than scatter it, so both use the small continuation epsilon; only a
-            // real bounce needs the scattering self-intersection guard.
-            ray.TMin = (wasInMedium || payload.passedThrough) ? kMediumEpsilon : kRayEpsilon;
+            // Continuation origins are already offset exactly once. Only the primary camera ray
+            // retains its near guard; a second TMin advance would skip nearby interfaces.
+            ray.TMin = totalIters == 0u ? kRayEpsilon : 0.0;
             if (wasInMedium) {
                 payload.mediumFreeDist = mediumSampleFreeFlight(payload.mediumSigmaT, payload.mediumAlbedo, payload.seed);
                 ray.TMax = payload.mediumFreeDist;
@@ -129,7 +129,7 @@ void pathTracingRaygen()
         // into and is left as it is. The sample is exposed radiance, so the
         // in-scattered sky carries the same exposure.
         const Haze haze = {pushConst.hazeDensity, pushConst.hazeHeight};
-        if (hazeActive(haze) && payload.primaryT < kInf) {
+        if (hazeActive(haze) && payload.primaryT < kInf && !payload.matteHoldout) {
             const float tau = hazeOpticalDepth(haze, rayOrigin, rayOrigin + rayDir * payload.primaryT);
             // The blur of the in-scattered sky is an angle: the mip level follows the
             // width of the environment map, as it does in Theia (hazeSkyLod).

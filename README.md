@@ -443,9 +443,10 @@ The following points matter for every Hyperion scene:
 |-------|--------|
 | Camera placement is mandatory | The `[camera]` table needs a translation and a rotation, inline or through a camera preset that carries both. The shared scene loader rejects a scene without them and names the missing part; there is no default view. A preset that only sets the field of view and `ev100` does not satisfy the requirement. |
 | Sample count and depth | `[render]` `samples_per_pixel` and `max_depth`, inline or through a render preset, are the defaults for `--spp` and `--depth`. |
-| Environment lighting | `[render]` `environment_map` names an equirectangular OpenEXR panorama; `environment_unit_nits` scales it (cd/m² per EXR unit). |
+| Environment lighting | `[render]` `environment_map` names an equirectangular OpenEXR panorama; `environment_unit_nits` scales it (cd/m² per EXR unit). `environment_rotation` is a normalized xyzw map-local-to-world rotation: lookup/PDF directions use its inverse and CDF-sampled directions use it directly. |
 | Working color space | `[render]` `working_color_space` selects the scene-referred space, `lin_rec2020_scene` (default) or `lin_rec709_scene`. Assets are converted on load. |
 | Geometry | OBJ files contribute geometry only; materials are assigned in the scene file. |
+| Matte holdouts | `matte = true` on an instance/node makes opaque geometry black to primary camera rays while retaining secondary and shadow visibility. Partial opacity is rejected. |
 | OBJ winding | Faces must be wound outward (counter-clockwise seen from outside). Emissive-triangle normals derive from the winding, and back-facing emitters are skipped by NEE, so an inward-wound object renders black. |
 | Assets directory | Hyperion reads scenes from the `Aether/assets/` directory, whose path is compiled into the executable as `HYPERION_ASSETS_DIR`. |
 

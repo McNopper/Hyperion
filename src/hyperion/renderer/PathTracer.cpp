@@ -18,7 +18,7 @@
 namespace hyperion {
 
 static_assert(sizeof(harmonia::PushConstants) <= harmonia::vulkan_init::kRequiredPushConstantsSize);
-static_assert(sizeof(hyperion::FramePushConstants) == 192);
+static_assert(sizeof(hyperion::FramePushConstants) == 208);
 
 namespace {
 struct PhotonStatusUpload {
@@ -324,6 +324,7 @@ void hyperion::PathTracer::pushFrameConstants(VkCommandBuffer cmd,
         .photonEmissiveCount = scene.photonEmissiveCount(),
         .photonLightMedia = scene.photonLightMediumBuffer().deviceAddress(),
         .photonEmitterMediumModes = scene.photonEmitterMediumModesBuffer().deviceAddress(),
+        .environmentRotation = m_config.environmentRotation,
     };
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(pushConstants), &pushConstants);
 }

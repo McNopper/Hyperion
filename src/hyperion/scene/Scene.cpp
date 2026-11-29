@@ -240,7 +240,8 @@ void hyperion::Scene::buildGpuInstances() {
             .indexOffset = gpu.indexOffset,
             .geometryKind = gpu.geometryKind,
             .sphereRadius = gpu.sphereRadius,
-            ._pad = {0, 0},
+            .flags = inst.flags,
+            ._pad = 0,
         });
     }
 }

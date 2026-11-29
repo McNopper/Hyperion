@@ -217,6 +217,7 @@ bool hyperion::Application::onSceneLoaded(const harmonia::scene::SceneLoader::Sc
                                      .rngSeed = config().rngSeed,
                                      .smsEnabled = m_demoConfig.smsEnabled,
                                      .envLuminance = envLuminance,
+                                     .environmentRotation = sceneConfig.environmentRotation,
                                      .hasEnvMap = hasIbl ? 1u : 0u,
                                      .envImportanceWidth = (probe && hasIbl) ? probe->cdfWidth() : 0u,
                                      .envImportanceHeight = (probe && hasIbl) ? probe->cdfHeight() : 0u,

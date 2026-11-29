@@ -34,7 +34,8 @@ struct GpuInstance {
     std::uint32_t indexOffset = 0;  ///< mesh's first index in the global index buffer
     std::uint32_t geometryKind = 0; ///< 0 = triangle mesh, 1 = analytic sphere
     float sphereRadius = 0.0f;
-    std::uint32_t _pad[2] = {};
+    std::uint32_t flags = 0;
+    std::uint32_t _pad = 0;
 };
 static_assert(std::is_trivially_copyable_v<GpuInstance>);
 static_assert(sizeof(GpuInstance) == 32);

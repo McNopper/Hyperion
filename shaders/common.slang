@@ -5,7 +5,7 @@ __exported import gpu_types;
 __exported import medium_state;
 
 /// Hyperion-specific per-instance GPU layout (std430, 32 bytes).
-struct GpuInstance { uint meshIndex, materialIndex, vertexOffset, indexOffset, geometryKind; float sphereRadius; uint _pad[2]; };
+struct GpuInstance { uint meshIndex, materialIndex, vertexOffset, indexOffset, geometryKind; float sphereRadius; uint flags; uint _pad; };
 
 struct CameraData {
     float4x4 invView;
@@ -75,6 +75,7 @@ struct PushConstants {
     uint photonEmissiveCount;
     PhotonLightMedium* photonLightMedia;
     uint* photonEmitterMediumModes;
+    float4 environmentRotation; ///< normalized xyzw, environment-map/local direction to world
 };
 
 [raypayload]
@@ -112,6 +113,8 @@ struct RayPayload {
     // Set by the closest-hit and the miss shader of the first segment; the ray
     // generation reads it for the distance haze.
     float  primaryT      : read(caller)            : write(caller, closesthit, miss);
+    // Literal primary holdout: raygen must not add haze after the black matte result.
+    bool   matteHoldout  : read(caller)            : write(caller, closesthit);
     bool   photonPass    : read(closesthit, miss)  : write(caller);
     uint   photonIndex   : read(miss)              : write(caller);
     uint   photonEventIndex : read(caller, miss)   : write(caller, miss);

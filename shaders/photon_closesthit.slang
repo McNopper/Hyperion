@@ -62,8 +62,7 @@ void shadePhotonSurface(inout RayPayload payload, HitInfo hit)
             }
         }
         float3 forward = normalize(WorldRayDirection());
-        payload.origin = hit.position + hit.geoNormal *
-            (dot(forward, hit.geoNormal) >= 0.0 ? kNullInteractionEpsilon : -kNullInteractionEpsilon);
+        payload.origin = numericalRayOrigin(hit.position, hit.geoNormal, forward, kNullInteractionEpsilon);
         payload.direction = forward;
         payload.passedThrough = true;
         return;
@@ -71,8 +70,7 @@ void shadePhotonSurface(inout RayPayload payload, HitInfo hit)
 
     if (randFloat(payload.seed) < (1.0 - opacity)) {
         float3 forward = -wo;
-        payload.origin = hit.position + hit.geoNormal *
-            (dot(forward, hit.geoNormal) >= 0.0 ? kNullInteractionEpsilon : -kNullInteractionEpsilon);
+        payload.origin = numericalRayOrigin(hit.position, hit.geoNormal, forward, kNullInteractionEpsilon);
         payload.direction = forward;
         payload.passedThrough = true;
         return;
