@@ -10,7 +10,7 @@ and the release history. How the renderer works and how it is used is in [README
 
 Hyperion's published backup is v1.0.0-pre-alpha (2026-11-28). The active OpenPBR Shader
 Playground validation uses Harmonia main through a local dependency override, currently
-`3aba21405a2f9858617a8a3a4911c33b0ff784ee`; the release tag is not moved. Exact textured/coated-glass
+`5382dc50f4e2df054e96e7821d0f65d6ce7bae4a`; the release tag is not moved. Exact textured/coated-glass
 to bulk-volume caustic sampling remains open. The opt-in photon implementation is consolidated on
 Hyperion main, but remains experimental and off by default because it has not met adoption criteria.
 Detached baseline/debug worktrees have been removed after archiving their evidence; the paused
