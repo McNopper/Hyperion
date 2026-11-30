@@ -11,8 +11,15 @@ and the release history. How the renderer works and how it is used is in [README
 Hyperion's published backup is v1.0.0-pre-alpha (2026-11-28). The active OpenPBR Shader
 Playground validation uses Harmonia main through a local dependency override, currently
 `3aba21405a2f9858617a8a3a4911c33b0ff784ee`; the release tag is not moved. Exact textured/coated-glass
-to bulk-volume caustic sampling remains open. This photon implementation lives on the
-`experimental/volume-photon` branch, not on Hyperion main, because it has not met adoption criteria.
+to bulk-volume caustic sampling remains open. The opt-in photon implementation is consolidated on
+Hyperion main, but remains experimental and off by default because it has not met adoption criteria.
+Detached baseline/debug worktrees have been removed after archiving their evidence; the paused
+textured-NEE stash in Harmonia is unchanged.
+
+The current ordinary-PT consolidation passes the 15-scene Theia/Hyperion manifest with unchanged
+limits. The four native OpenPBR comparisons completed cleanly and both 30-scene README galleries
+were regenerated. The remaining coat-furnace, Adobe case-13 and official-scene alignment limits
+are not waived by those results.
 
 ## Known limitations
 
@@ -103,6 +110,10 @@ A release additionally needs:
 - A Vulkan validation run over the full 30-scene gallery (`Harmonia/tools/check_vulkan_validation.py`).
 - Regenerated screenshots for the README gallery at 1280×720 with 64 samples per pixel; they
   must be byte-identical to the tracked ones when nothing in the rendering path changed.
+
+Before a release push, reproduce the CI build and lint legs locally on Windows and Linux
+(WSL is the local Linux path); a Windows-only result does not prove the Linux CI leg. Fix any
+failure locally before pushing rather than using CI as the first build check.
 
 The release order follows the dependency direction: slang-math, Aether, Harmonia, Hyperion. The
 Aether and Harmonia pins in `CMakeLists.txt` move in the release commit, and only in a
