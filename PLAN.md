@@ -76,7 +76,7 @@ adopted.
 | Measurement | Value | What it measures |
 |-------------|-------|------------------|
 | Test suites | 101 of 101 pass (current working tree) | Unit, module and integration suites of this repository |
-| Parity comparison | 14 of 14 scenes pass: `mean_diff` ≤ 120, Rel-MSE ≤ 250, SSIM ≥ 0.6, luminance-histogram correlation ≥ 0.8 (320×240; Hyperion 256 samples per pixel, Theia 256 frames) | Agreement between Theia and the Hyperion reference under Harmonia's thresholds; these thresholds belong to this budget |
+| Parity comparison | 15 of 15 scenes pass: `mean_diff` ≤ 120, Rel-MSE ≤ 250, SSIM ≥ 0.6, luminance-histogram correlation ≥ 0.8 (320×240; Hyperion 256 samples per pixel, Theia 256 frames) | Agreement between Theia and the Hyperion reference under Harmonia's thresholds; these thresholds belong to this budget |
 | Gallery | 30 of 30 PNGs byte-identical when regenerated at 1280×720 with 64 samples per pixel | Reproducibility of a capture and stability of the rendering path |
 | Vulkan validation over the full gallery | 60 of 60 runs without a validation message or application warning | Valid Vulkan usage on every scene |
 | Capture reproducibility | Same seed and settings: identical EXR pixels. Seeds 123 and 456: 13,556 of 19,200 Cornell pixels differ | The seed selects the sample stream; a capture is replayable |
