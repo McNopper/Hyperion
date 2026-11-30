@@ -75,7 +75,7 @@ class PhotonFrameFixture : public RtFixture {
         ASSERT_TRUE(table.has_value());
         sbt = std::move(*table);
 
-        std::array<sm::float4, kEnvW * kEnvH> white;
+        std::array<sm::float4, static_cast<std::size_t>(kEnvW) * kEnvH> white;
         white.fill(sm::float4{1.0F});
         auto uploaded = harmonia::core::uploadHostImage(
             ctx,

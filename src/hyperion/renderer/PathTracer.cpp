@@ -50,20 +50,20 @@ bool validPhotonCapacity(std::uint32_t count, std::uint32_t capacity) noexcept {
 }
 
 struct PhotonPathStateUpload {
-    sm::float3 throughput;
-    std::uint32_t depth;
-    sm::float3 origin;
-    std::uint32_t active;
-    sm::float3 direction;
-    std::uint32_t passedThrough;
-    std::array<std::uint32_t, 3> seed;
-    std::uint32_t eventIndex;
-    sm::float3 mediumSigmaT;
-    std::uint32_t insideMedium;
-    sm::float3 mediumAlbedo;
-    float mediumG;
-    float mediumEta;
-    std::array<std::uint32_t, 3> pad;
+    sm::float3 throughput{};
+    std::uint32_t depth = 0U;
+    sm::float3 origin{};
+    std::uint32_t active = 0U;
+    sm::float3 direction{};
+    std::uint32_t passedThrough = 0U;
+    std::array<std::uint32_t, 3> seed{};
+    std::uint32_t eventIndex = 0U;
+    sm::float3 mediumSigmaT{};
+    std::uint32_t insideMedium = 0U;
+    sm::float3 mediumAlbedo{};
+    float mediumG = 0.0F;
+    float mediumEta = 0.0F;
+    std::array<std::uint32_t, 3> pad{};
 };
 static_assert(sizeof(PhotonPathStateUpload) == 112);
 
