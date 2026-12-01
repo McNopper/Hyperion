@@ -10,17 +10,17 @@ and the release history. How the renderer works and how it is used is in [README
 
 Hyperion's published backup is v1.0.0-pre-alpha (2026-11-28). The active OpenPBR Shader
 Playground validation uses Harmonia main through a local dependency override, currently
-`4be47c2d41889b79f57e289c09bc77f5f2117616`; the release tag is not moved. Exact textured/coated-glass
+`fc8af77161dfb1fe4b102c6b9f13bdeff5629c55`; the release tag is not moved. Exact textured/coated-glass
 to bulk-volume caustic sampling remains open. The opt-in photon implementation is consolidated on
 Hyperion main, but remains experimental and off by default because it has not met adoption criteria.
 Detached baseline/debug worktrees have been removed after archiving their evidence; the paused
 textured-NEE stash in Harmonia is unchanged.
 
-The pre-glossy-base ordinary-PT consolidation passed the 15-scene Theia/Hyperion manifest with
-unchanged limits. Four native OpenPBR comparisons completed cleanly and both 30-scene README
-galleries were regenerated. That evidence must be refreshed for the current Harmonia glossy-base
-correction. Release is blocked: the remaining coat-furnace, Adobe case-13 and official-scene
-alignment limits are not waived by those earlier results.
+The current ordinary-PT consolidation passes the 15-scene Theia/Hyperion manifest with unchanged
+limits. Fresh same-input native comparisons are effectively unchanged by the glossy-base correction;
+both 30-scene README galleries still predate it and must be regenerated before release. Release is
+blocked: the remaining coat-furnace, Adobe case-13 and official-scene alignment limits are not
+waived by those results.
 
 ## Known limitations
 
