@@ -39,6 +39,19 @@ struct ReaderPush {
 };
 static_assert(sizeof(ReaderInput) == 32 && sizeof(ReaderOutput) == 128 && sizeof(ReaderPush) == 24);
 
+struct VolumePathInput {
+    sm::float4 receiver, light, root, seedPoint, medium;
+};
+struct VolumePathOutput {
+    sm::float4 root, meta, extra;
+};
+struct VolumePathPush {
+    VkDeviceAddress work, inputIndices, outputIndices, inputHeader, outputHeader;
+    std::uint32_t capacity, operation, trialBudget, userFlags;
+    VkDeviceAddress userData;
+};
+static_assert(sizeof(VolumePathInput) == 80 && sizeof(VolumePathOutput) == 48 && sizeof(VolumePathPush) == 64);
+
 sm::float3 xyz(sm::float4 value) {
     return {value.x, value.y, value.z};
 }
@@ -356,6 +369,160 @@ TEST_F(SmsSceneFixture, ProductionReaderMatchesTransformedTriangleAndEllipsoidDi
         ASSERT_EQ(commandPool().endOneShot(*renderFallback), VK_SUCCESS);
         ASSERT_EQ(normalBuffer->readData(&rtNormal, sizeof(rtNormal)), VK_SUCCESS);
         expectVector(xyz(rtNormal), {0, 0, 1});
+    }
+}
+
+TEST_F(SmsSceneFixture, VolumePathMatchesIndependentRootsAndPriorDiscoversNonzeroRadiance) {
+    const auto& ctx = deviceCtx();
+    const std::array receivers{sm::float3(0), sm::float3(.03F, -.02F, .01F), sm::float3(-.08F, .04F, -.03F)};
+    const std::array lights{sm::float3(0, 0, 3), sm::float3(-.25F, -.25F, 3), sm::float3(.25F, .25F, 3)};
+    const std::array roots{sm::float3(0, 0, .25F),
+                           sm::float3(-.0206901472F, -.0206901472F, .248281767F),
+                           sm::float3(.0206901472F, .0206901472F, .248281767F),
+                           sm::float3(.0411526255F, -.0274350837F, .245058723F),
+                           sm::float3(.0219961134F, -.0467282748F, .244607112F),
+                           sm::float3(.0601927485F, -.00835171821F, .242501715F),
+                           sm::float3(-.117967251F, .0589836255F, .212378576F),
+                           sm::float3(-.137979439F, .0378686618F, .205006436F),
+                           sm::float3(-.0970658092F, .0810563914F, .215657344F)};
+    const std::array straight{sm::float3(0, 0, .25F),
+                              sm::float3(-.0206901472F, -.0206901472F, .248281767F),
+                              sm::float3(.0206901472F, .0206901472F, .248281767F),
+                              sm::float3(.0276141742F, -.0184094495F, .247787307F),
+                              sm::float3(.00781194402F, -.0382259031F, .246936741F),
+                              sm::float3(.0473260209F, .00126375292F, .245476375F),
+                              sm::float3(-.0729685976F, .0364842988F, .236314366F),
+                              sm::float3(-.0946383082F, .0150287684F, .230906316F),
+                              sm::float3(-.050848005F, .0585512695F, .237668318F)};
+    auto material = harmonia::scene::Material::diffuse(sm::float3(.8F), 0, 1.52F);
+    material.subsurface(1, {.372F, .274F, .404F}, {1.0F, 1.0F, 1.0F}, 1.0F);
+    auto gpu = material.gpu();
+    gpu.textureIndices = gpu.textureIndices2 = gpu.textureIndices3 = gpu.textureIndices4 =
+        sm::uint4(harmonia::kNoTexture);
+    hyperion::Scene scene;
+    const auto actualMaterial = scene.addMaterial(harmonia::scene::Material::fromGpu(gpu));
+    const auto sphere = scene.addSphereMesh(ctx, commandPool(), 1, "test.sms.volume.sphere");
+    ASSERT_NE(sphere, std::numeric_limits<std::uint32_t>::max());
+    ASSERT_NE(scene.addInstance(sphere, harmonia::scene::Transform{.scale = sm::float3(.25F)}, actualMaterial),
+              std::numeric_limits<std::uint32_t>::max());
+    ASSERT_EQ(scene.build(ctx, commandPool()), VK_SUCCESS);
+    auto descriptors = harmonia::renderer::Descriptors::create(ctx);
+    ASSERT_TRUE(descriptors.has_value());
+    ASSERT_EQ(descriptors->updateSceneSet(ctx,
+                                          scene.instanceBuffer(),
+                                          scene.materialBuffer(),
+                                          scene.vertexBuffer(),
+                                          scene.indexBuffer(),
+                                          scene.lightBuffer(),
+                                          scene.emissiveTriangleBuffer(),
+                                          scene.emissiveCdfBuffer(),
+                                          scene.textures()),
+              VK_SUCCESS);
+    auto camera =
+        harmonia::core::Buffer::create(ctx,
+                                       sizeof(harmonia::CameraData),
+                                       VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                       VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                                       "test.sms.volume.camera");
+    ASSERT_TRUE(camera.has_value());
+    ASSERT_EQ(descriptors->updateFrameSet(ctx, scene.tlas(), VK_NULL_HANDLE, *camera, VK_NULL_HANDLE, VK_NULL_HANDLE),
+              VK_SUCCESS);
+    const sm::float3 radiusScale{1.0F, 1.0F, 1.0F};
+    const sm::float3 sigma = 1.0F / radiusScale;
+    std::vector<VolumePathInput> inputs;
+    for (std::uint32_t mode = 0; mode < 3; ++mode) {
+        for (std::size_t i = 0; i < roots.size(); ++i) {
+            inputs.push_back({sm::float4(receivers[i / 3], 1.52F),
+                              sm::float4(lights[i % 3], 16),
+                              sm::float4(roots[i], static_cast<float>(mode)),
+                              sm::float4(straight[i], 0),
+                              sm::float4(sigma, 0)});
+        }
+    }
+    // Valid polar straight root, but the (.8,0,.6) seed is outside its trust
+    // region. Solver failure must not permit an out-of-region fallback estimate.
+    inputs.push_back({sm::float4(sm::float3(0), 1.52F),
+                      sm::float4(lights[0], 16),
+                      sm::float4(roots[0], 3),
+                      sm::float4(.2F, 0, .15F, 0),
+                      sm::float4(sigma, 0)});
+    constexpr auto storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+    auto source = harmonia::core::Buffer::create(ctx,
+                                                 inputs.size() * sizeof(VolumePathInput),
+                                                 storage,
+                                                 VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                                                 "test.sms.volume.input");
+    auto target = harmonia::core::Buffer::create(
+        ctx, inputs.size() * sizeof(VolumePathOutput), storage, VMA_MEMORY_USAGE_GPU_TO_CPU, "test.sms.volume.output");
+    ASSERT_TRUE(source.has_value() && target.has_value());
+    source->uploadData(inputs.data(), inputs.size() * sizeof(VolumePathInput));
+    auto shader = harmonia::core::createShaderModule(
+        ctx.device, std::filesystem::path(HYPERION_TEST_SHADER_DIR) / "sms_volume_path_test.spv");
+    ASSERT_TRUE(shader.has_value());
+    const harmonia::core::UniqueShaderModule module{ctx.device, *shader};
+    VkComputePipelineCreateInfo pipelineInfo{};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    pipelineInfo.flags = VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
+    pipelineInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    pipelineInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    pipelineInfo.stage.module = module;
+    pipelineInfo.stage.pName = "main";
+    pipelineInfo.layout = descriptors->pipelineLayout();
+    VkPipeline raw{};
+    ASSERT_EQ(vkCreateComputePipelines(ctx.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &raw), VK_SUCCESS);
+    const harmonia::core::UniquePipeline pipeline{ctx.device, raw};
+    const auto cmd = commandPool().beginOneShot();
+    ASSERT_TRUE(cmd.has_value());
+    VkMemoryBarrier2 memory{};
+    memory.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+    memory.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+    memory.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+    memory.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    memory.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+    VkDependencyInfo dependency{};
+    dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+    dependency.memoryBarrierCount = 1;
+    dependency.pMemoryBarriers = &memory;
+    vkCmdPipelineBarrier2(*cmd, &dependency);
+    descriptors->bindSceneSet(*cmd, VK_PIPELINE_BIND_POINT_COMPUTE);
+    vkCmdBindPipeline(*cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    VolumePathPush push{};
+    push.inputIndices = source->deviceAddress();
+    push.outputIndices = target->deviceAddress();
+    push.capacity = static_cast<std::uint32_t>(inputs.size());
+    vkCmdPushConstants(*cmd, descriptors->pipelineLayout(), VK_SHADER_STAGE_ALL, 0, sizeof(push), &push);
+    vkCmdDispatch(*cmd, 1, 1, 1);
+    memory.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    memory.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
+    memory.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    memory.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    vkCmdPipelineBarrier2(*cmd, &dependency);
+    ASSERT_EQ(commandPool().endOneShot(*cmd), VK_SUCCESS);
+    std::vector<VolumePathOutput> outputs(inputs.size());
+    ASSERT_EQ(target->readData(outputs.data(), outputs.size() * sizeof(VolumePathOutput)), VK_SUCCESS);
+    for (std::size_t i = 0; i < outputs.size(); ++i) {
+        SCOPED_TRACE(i);
+        if (i + 1 == inputs.size()) {
+            EXPECT_EQ(outputs[i].meta.x, 0.0F) << "out-of-region straight fallback must be rejected";
+            EXPECT_EQ(outputs[i].meta.y, 1.0F);
+        } else if (i < roots.size() + 3) {
+            EXPECT_EQ(outputs[i].meta.x, 1.0F) << "independent root must be discovered by the actual volume path";
+            EXPECT_EQ(outputs[i].meta.y, 1.0F);
+        } else if (i < 2 * roots.size()) {
+            EXPECT_EQ(outputs[i].meta.x, 0.0F) << "off-center straight seed is not a Snell root and must fail";
+            EXPECT_EQ(outputs[i].meta.y, 1.0F);
+        } else {
+            EXPECT_GT(outputs[i].meta.x, 0.0F) << "prior-remapped trials must produce nonzero volume radiance";
+            EXPECT_GT(outputs[i].meta.y, 0.0F) << "actual prior-remapped trials must discover at least one root";
+            EXPECT_GT(outputs[i].extra.y, 0.0F) << "first root exit response";
+            EXPECT_GT(outputs[i].extra.z, 0.0F) << "first root generalized geometry term";
+            EXPECT_GT(outputs[i].extra.w, 0.0F) << "first root emitter sidedness";
+        }
+        EXPECT_EQ(outputs[i].meta.z, 1023.0F) << "all independent test-material domain bits";
+        EXPECT_NEAR(outputs[i].meta.w, sigma.x, 1.0e-3F) << "frozen and reconstructed extinction";
+        EXPECT_NEAR(outputs[i].root.w, 1.52F, 1.0e-6F) << "frozen and reconstructed eta";
+        if (i < roots.size() + 3)
+            expectVector(xyz(outputs[i].root), roots[i % roots.size()], 8.0e-4F);
     }
 }
 

@@ -49,8 +49,9 @@ struct FramePushConstants {
     VkDeviceAddress photonLightMedia = 0;
     VkDeviceAddress photonEmitterMediumModes = 0;
     sm::quaternion environmentRotation{0.0F, 0.0F, 0.0F, 1.0F}; ///< map-local direction to world
+    std::uint32_t smsVolumeEnabled = 0;
 };
-static_assert(sizeof(FramePushConstants) == 208);
+static_assert(sizeof(FramePushConstants) == 216);
 static_assert(offsetof(FramePushConstants, photonRecords) == 88);
 static_assert(offsetof(FramePushConstants, photonStatus) == 96);
 static_assert(offsetof(FramePushConstants, photonEmissionCount) == 104);
@@ -64,6 +65,7 @@ static_assert(offsetof(FramePushConstants, photonEmissiveCount) == 172);
 static_assert(offsetof(FramePushConstants, photonLightMedia) == 176);
 static_assert(offsetof(FramePushConstants, photonEmitterMediumModes) == 184);
 static_assert(offsetof(FramePushConstants, environmentRotation) == 192);
+static_assert(offsetof(FramePushConstants, smsVolumeEnabled) == 208);
 
 class PathTracer {
   public:
@@ -76,9 +78,11 @@ class PathTracer {
         std::uint32_t smsPartitionResolution = 16; ///< Hong 3x3 trust regions; 1 is the base-SMS limit.
         bool smsPriorEnabled = true; ///< Per-frame pilot union; N=1 is already uniform and needs no prior.
         /// GI-SMS #2: off selects the ordinary-PT reference — no SMS work is collected
-        /// (shaders see partition resolution 0) and no priors are built. The SMS queue
-        /// machinery stays in place and completes immediately with zero work.
+        /// (shaders see partition resolution 0) and no priors are built. The queue uses
+        /// zero capacity with one dummy record; camera shaders skip per-pixel metadata.
         bool smsEnabled = true;
+        /// Default-off experimental volume suffix; local SMS and photons-off are mandatory.
+        bool smsVolumeEnabled = false;
         float envLuminance = 1.0f;
         sm::quaternion environmentRotation{0.0F, 0.0F, 0.0F, 1.0F}; ///< map-local direction to world
         harmonia::utils::OutputColorSpace outputColorSpace = harmonia::utils::OutputColorSpace::eHDR10;

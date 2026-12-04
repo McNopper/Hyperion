@@ -67,11 +67,23 @@ void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
     payload.origin    = outOrigin;
     if (exited) {
         payload.insideMedium = false;
+        // Tail-only MIS repair for the source-proven stale-state defect: after a rough
+        // medium walk the continuation no longer carries the entry BTDF's PDF/type. Mark
+        // it unpaired so the BSDF continuation is not mis-weighted against env NEE and a
+        // directly-hit emitter is not wrongly suppressed (both consumed stale state before).
+        payload.specularBounce = true;
+        payload.lastBsdfPdf = 1.0e30;
     }
     if (pushConst.smsPartitionResolution != 0u) {
         SmsPathState path=smsPayloadPath(payload);
+        bool volumeSupported = false;
+        if (pushConst.smsVolumeEnabled != 0u && path.kind == 6u) {
+            GpuMaterial mediumMaterial = materials[instances[hit.instanceIndex].materialIndex];
+            volumeSupported = dot(WorldRayDirection(), outwardN) > 0.0 &&
+                smsVolumeBoundarySupported(mediumMaterial, payload.mediumSigmaT, payload.mediumEta);
+        }
         smsAdvancePathMediumBoundary(path,exited,uint2(hit.instanceIndex,instances[hit.instanceIndex].materialIndex),
-            mediumIsPureAbsorber(payload.mediumAlbedo),WorldRayDirection(),outwardN);
+            mediumIsPureAbsorber(payload.mediumAlbedo),WorldRayDirection(),outwardN,volumeSupported);
         smsStorePayloadPath(payload,path);
     }
 }
@@ -207,15 +219,51 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     payload.mediumEta      = state.mediumEta;
 }
 
+// A hit while insideMedium that is NOT the medium's owner (e.g. a bubble inside water) is a
+// real surface interaction, not the medium boundary. Apply the outer medium's transmittance
+// up to the hit, shade the surface, and resume the outer walk when the surface reflected.
+// Refraction into a nested non-owner medium is recorded but its outer-medium stack is not yet
+// restored (the production nested volume stack is a separate, unimplemented step).
+void shadeNonOwnerInsideMedium(inout RayPayload payload, HitInfo hit)
+{
+    mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT,
+                                mediumIsPureAbsorber(payload.mediumAlbedo), RayTCurrent());
+    const uint   savedOwner  = payload.mediumOwner;
+    const float3 savedSigmaT = payload.mediumSigmaT;
+    const float3 savedAlbedo = payload.mediumAlbedo;
+    const float  savedG      = payload.mediumG;
+    const float  savedEta    = payload.mediumEta;
+    shadeSurface(payload, hit);
+    if (payload.insideMedium) {
+        // The surface entered a NEW medium: this surface owns it.
+        payload.mediumOwner = hit.instanceIndex;
+    } else if (!payload.terminated) {
+        // The surface reflected: still inside the outer medium, resume its walk.
+        payload.insideMedium = true;
+        payload.mediumOwner  = savedOwner;
+        payload.mediumSigmaT = savedSigmaT;
+        payload.mediumAlbedo = savedAlbedo;
+        payload.mediumG      = savedG;
+        payload.mediumEta    = savedEta;
+    }
+}
+
 [shader("closesthit")]
 void triangleClosestHit(inout RayPayload payload, in BuiltInTriangleIntersectionAttributes attr)
 {
     HitInfo hit = makeTriangleHit(attr);
     if (payload.insideMedium) {
-        shadeMediumBoundary(payload, hit);
+        if (hit.instanceIndex == payload.mediumOwner) {
+            shadeMediumBoundary(payload, hit);
+        } else {
+            shadeNonOwnerInsideMedium(payload, hit);
+        }
         return;
     }
     shadeSurface(payload, hit);
+    if (payload.insideMedium) {
+        payload.mediumOwner = hit.instanceIndex;
+    }
 }
 
 [shader("closesthit")]
@@ -223,8 +271,15 @@ void sphereClosestHit(inout RayPayload payload, in SphereIntersectionAttributes 
 {
     HitInfo hit = makeSphereHit(attr);
     if (payload.insideMedium) {
-        shadeMediumBoundary(payload, hit);
+        if (hit.instanceIndex == payload.mediumOwner) {
+            shadeMediumBoundary(payload, hit);
+        } else {
+            shadeNonOwnerInsideMedium(payload, hit);
+        }
         return;
     }
     shadeSurface(payload, hit);
+    if (payload.insideMedium) {
+        payload.mediumOwner = hit.instanceIndex;
+    }
 }

@@ -9,7 +9,7 @@ struct ReaderPush { ReaderInput* inputs; ReaderOutput* outputs; uint count, pad;
 [numthreads(64, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= pc.count) return;
-    HyperionSmsScene scene;
+    HyperionSmsScene scene = {};
     HyperionSmsHit hit;
     float maximum=pc.inputs[id.x].direction.w>0.0 ? pc.inputs[id.x].direction.w : kInf;
     ReaderOutput result = {};

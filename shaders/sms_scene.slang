@@ -3,6 +3,8 @@
 import common;
 import math;
 import sms_transport;
+import medium_walk;
+import bsdf;
 
 struct HyperionSmsHit {
     SmsManifoldVertex vertex;
@@ -15,6 +17,9 @@ float3 smsUnitDerivative(float3 n, float lengthBeforeNormalization, float3 deriv
 }
 
 struct HyperionSmsScene : ISmsProjector {
+    float3 volumeSigmaT;
+    float volumeEta;
+
     void traceOpaque(float3 origin, float3 direction, float maximum,
         inout RayQuery<RAY_FLAG_FORCE_OPAQUE> q) {
         RayDesc ray;
@@ -156,6 +161,10 @@ struct HyperionSmsScene : ISmsProjector {
         HyperionSmsHit first;
         if (!trace(receiver, normalize(edge), kInf, first)) return false;
         projected[0] = first.vertex;
+        if (count == 1u && volumeEta > 1.0) {
+            if (!supportedVolumeExit(receiver, projected[0], reference[0].objectKey)) return false;
+            return true;
+        }
         if (!supportedEvent(receiver, projected[0], reference[0].event)) return false;
         if (count == 2u) {
             if (projected[0].event != kSmsTransmission || projected[0].etaTOverI <= 1.0) return false;
@@ -172,4 +181,16 @@ struct HyperionSmsScene : ISmsProjector {
         }
         return true;
     }
+
+    bool supportedVolumeExit(float3 previous, inout SmsManifoldVertex v, uint2 expectedKey) {
+        if (any(v.objectKey != expectedKey) || dot(previous - v.position, v.geoNormal) >= 0.0) return false;
+        GpuMaterial mat = materials[v.objectKey.y];
+        if (!smsVolumeBoundarySupported(mat, volumeSigmaT, volumeEta)) return false;
+        v.normal = v.geoNormal;
+        v.etaTOverI = 1.0 / volumeEta;
+        v.event = kSmsTransmission;
+        if (instances[v.objectKey.x].geometryKind == 0u) v.dndu = v.dndv = 0.0.xxx;
+        return true;
+    }
+
 };

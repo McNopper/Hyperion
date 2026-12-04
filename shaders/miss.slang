@@ -2,6 +2,7 @@ import common;
 import math;
 import medium_walk;
 import env;
+import sms_work;
 
 [shader("miss")]
 void backgroundMiss(inout RayPayload payload)
@@ -15,6 +16,33 @@ void backgroundMiss(inout RayPayload payload)
         if (mediumIsPureAbsorber(payload.mediumAlbedo)) {
             payload.terminated = true;
             return;
+        }
+        // A second scattering event invalidates only the PT emitter tail. The first
+        // event's already-captured SMS work remains a valid independent path term.
+        if (pushConst.smsVolumeEnabled != 0u && payload.smsClass == 6u) payload.smsClass = 0u;
+        if (pushConst.smsVolumeEnabled != 0u && pushConst.smsPartitionResolution != 0u &&
+            (payload.smsClass == 0u || payload.smsClass == 1u)) {
+            SmsWorkRecord work = pushConst.smsWork[payload.smsSlot];
+            uint remainingDepth = pushConst.maxDepth > payload.depth ? pushConst.maxDepth - payload.depth : 0u;
+            if (smsPhase(work) == kSmsAbsent && remainingDepth >= 3u && payload.mediumEta > 1.0 &&
+                all(isfinite(payload.mediumSigmaT)) && all(isfinite(payload.mediumAlbedo)) &&
+                isfinite(payload.mediumG)) {
+                float3 prefix = payload.throughput;
+                mediumCollisionWeight(prefix, payload.mediumSigmaT, payload.mediumAlbedo, payload.mediumFreeDist);
+                float3 scatterPos = WorldRayOrigin() + WorldRayDirection() * payload.mediumFreeDist;
+                if (all(isfinite(prefix)) && all(prefix >= 0.0.xxx) && all(isfinite(scatterPos))) {
+                    work.words[0] = uint4(asuint(scatterPos), kSmsVolumeReceiverTag);
+                    work.words[1] = uint4(asuint(-WorldRayDirection()), kSmsPrepare);
+                    work.words[2] = uint4(asuint(payload.mediumSigmaT), asuint(payload.mediumG));
+                    work.words[3] = uint4(asuint(payload.mediumAlbedo), asuint(payload.mediumEta));
+                    work.words[4] = uint4(asuint(payload.mediumSigmaT), asuint(payload.mediumG));
+                    work.words[9].xyz = asuint(prefix); // sigma_s and camera collision density, exactly once
+                    work.words[12].w = pushConst.smsPartitionResolution; // volume-aware conditional seed/prior
+                    work.words[13].w = remainingDepth;
+                    pushConst.smsWork[payload.smsSlot] = work;
+                    payload.smsClass = 6u;
+                }
+            }
         }
         mediumScatterEvent(payload.throughput, payload.seed, payload.terminated,
                            payload.mediumSigmaT, payload.mediumAlbedo, payload.mediumG,

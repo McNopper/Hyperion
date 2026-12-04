@@ -1,3 +1,4 @@
+#define SMS_VOLUME 1
 import common;
 import math;
 import bsdf;

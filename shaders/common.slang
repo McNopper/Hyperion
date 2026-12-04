@@ -76,6 +76,7 @@ struct PushConstants {
     PhotonLightMedium* photonLightMedia;
     uint* photonEmitterMediumModes;
     float4 environmentRotation; ///< normalized xyzw, environment-map/local direction to world
+    uint smsVolumeEnabled;      ///< experimental finite-emitter three-transmission volume suffix
 };
 
 [raypayload]
@@ -99,13 +100,17 @@ struct RayPayload {
     // a freshly-sampled free-flight distance, a miss is a scattering event (miss.slang), and
     // a hit is a medium-boundary crossing (closesthit.slang's shadeMediumBoundary).
     bool   insideMedium   : read(caller, closesthit, miss) : write(caller, closesthit, miss);
+    // Instance that OWNS the current medium (the surface whose transmission entered it).
+    // A hit while insideMedium is a real medium boundary only when it is this owner; any
+    // other instance (e.g. a bubble inside water) is a surface interaction, not an exit.
+    uint   mediumOwner    : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     float3 mediumSigmaT   : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     float3 mediumAlbedo   : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     float  mediumG        : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     float  mediumEta      : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     float  mediumFreeDist : read(caller, closesthit, miss) : write(caller, closesthit, miss);
-    uint   smsSlot       : read(caller, closesthit) : write(caller);
-    uint   smsClass      : read(caller, closesthit) : write(caller, closesthit);
+    uint   smsSlot       : read(caller, closesthit, miss) : write(caller);
+    uint   smsClass      : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     uint   smsCaster     : read(caller, closesthit) : write(caller, closesthit);
     uint   smsCasterMat  : read(caller, closesthit) : write(caller, closesthit);
     bool   smsPrefixSpecular : read(caller, closesthit) : write(caller, closesthit);

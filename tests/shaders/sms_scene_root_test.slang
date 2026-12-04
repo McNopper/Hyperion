@@ -11,7 +11,7 @@ struct RootPush { RootInput* inputs; RootOutput* outputs; uint count, pad; };
 void main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= pc.count) return;
     RootInput input = pc.inputs[id.x];
-    HyperionSmsScene scene;
+    HyperionSmsScene scene = {};
     SmsManifoldVertex reference[2], root[2];
     reference[0] = reference[1] = (SmsManifoldVertex)0;
     reference[0].event = reference[1].event = kSmsTransmission;

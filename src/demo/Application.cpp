@@ -216,6 +216,7 @@ bool hyperion::Application::onSceneLoaded(const harmonia::scene::SceneLoader::Sc
                                      .maxDepth = m_demoConfig.maxDepth,
                                      .rngSeed = config().rngSeed,
                                      .smsEnabled = m_demoConfig.smsEnabled,
+                                     .smsVolumeEnabled = m_demoConfig.smsVolumeEnabled,
                                      .envLuminance = envLuminance,
                                      .environmentRotation = sceneConfig.environmentRotation,
                                      .hasEnvMap = hasIbl ? 1u : 0u,

@@ -18,7 +18,7 @@
 namespace hyperion {
 
 static_assert(sizeof(harmonia::PushConstants) <= harmonia::vulkan_init::kRequiredPushConstantsSize);
-static_assert(sizeof(hyperion::FramePushConstants) == 208);
+static_assert(sizeof(hyperion::FramePushConstants) == 216);
 
 namespace {
 struct PhotonStatusUpload {
@@ -157,7 +157,8 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
                              const Config& config,
                              const std::filesystem::path& shaderDirectory,
                              const VkPhysicalDeviceRayTracingPipelinePropertiesKHR* rtProps) {
-    if (!validPhotonCapacity(config.photonEmissionCount, config.photonCapacity) || config.photonProgressStride == 0U ||
+    if ((config.smsVolumeEnabled && (!config.smsEnabled || config.photonEmissionCount != 0U)) ||
+        !validPhotonCapacity(config.photonEmissionCount, config.photonCapacity) || config.photonProgressStride == 0U ||
         !std::isfinite(config.photonRadiusExponent) || config.photonRadiusExponent <= 0.0F ||
         (config.photonEmissionCount != 0U &&
          (!std::isfinite(config.photonRadiusScale) || config.photonRadiusScale <= 0.0F))) {
@@ -325,6 +326,7 @@ void hyperion::PathTracer::pushFrameConstants(VkCommandBuffer cmd,
         .photonLightMedia = scene.photonLightMediumBuffer().deviceAddress(),
         .photonEmitterMediumModes = scene.photonEmitterMediumModesBuffer().deviceAddress(),
         .environmentRotation = m_config.environmentRotation,
+        .smsVolumeEnabled = m_config.smsVolumeEnabled ? 1U : 0U,
     };
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(pushConstants), &pushConstants);
 }
@@ -645,6 +647,7 @@ void hyperion::PathTracer::setConfig(const Config& config) noexcept {
     m_photonFinalized = false;
     m_photonProgress = 0;
     if (config.smsPartitionResolution == 0 || config.smsPartitionResolution > 32 ||
+        (config.smsVolumeEnabled && (!config.smsEnabled || config.photonEmissionCount != 0U)) ||
         !validPhotonCapacity(config.photonEmissionCount, config.photonCapacity) || config.photonProgressStride == 0U ||
         !std::isfinite(config.photonRadiusExponent) || config.photonRadiusExponent <= 0.0F ||
         (config.photonEmissionCount != 0U &&
@@ -672,7 +675,7 @@ VkResult hyperion::PathTracer::resetSmsWork() {
     const auto samples = std::max(m_config.samplesPerPixel, 1U);
     if (pixels == 0 || pixels > harmonia::pipeline::SmsPass::kMaxCapacity / samples)
         return VK_ERROR_INITIALIZATION_FAILED;
-    const auto capacity = static_cast<std::uint32_t>(pixels * samples);
+    const auto capacity = m_config.smsEnabled ? static_cast<std::uint32_t>(pixels * samples) : 0U;
     const bool priorActive = m_config.smsEnabled && m_config.smsPriorEnabled && m_config.smsPartitionResolution > 1 &&
                              m_config.maxDepth >= 3;
     const auto blocksX = std::uint64_t{m_extent.width} / 16 + (m_extent.width % 16 != 0 ? 1 : 0);

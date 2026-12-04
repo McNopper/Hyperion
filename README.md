@@ -365,7 +365,9 @@ against independent references. Everything else stays with ordinary path tracing
 media, dispersion, rough specular surfaces, longer chains, and receivers after a diffuse bounce.
 
 `--sms-mode off` disables the sampling: the shaders collect no work and the image is the plain
-path-traced result. This is the reference mode for comparisons that involve manifold sampling.
+path-traced result. The queue has zero capacity with one 256-byte dummy record, and camera shaders
+skip per-pixel metadata writes; a native capture therefore does not allocate a 256-byte work record
+for every pixel. This is the reference mode for comparisons that involve manifold sampling.
 
 ### Analytic spheres
 
@@ -535,9 +537,10 @@ Hyperion adds ten flags to the common flags of the Harmonia host.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
-| `--spp <n>` | `samples_per_pixel` of the scene's `[render]` table; 4 when the scene sets none | Samples per pixel. In a capture, N single-sample frames are accumulated (N is the total sample count, not N frames of N samples). In the interactive window, N samples are traced per dispatch. A value below 1 is treated as 1. |
+| `--spp <n>` | `samples_per_pixel` of the scene's `[render]` table; 4 when the scene sets none | Samples per pixel. In a capture, N single-sample frames are accumulated (N is the total sample count, not N frames of N samples). Interactive presentation always traces one sample per dispatch and accumulates progressively, keeping each submission bounded and preserving the global RNG sample sequence. A value below 1 is treated as 1. |
 | `--depth <n>` | `max_depth` of the scene's `[render]` table; 8 when the scene sets none | Maximum number of surface interactions per path. |
 | `--sms-mode <off\|local>` | `local` | `off` renders with ordinary path tracing only, without specular manifold sampling (the reference mode for manifold-sampling comparisons). `local` enables manifold sampling. Reservoir reuse exists only in Theia; any other value is rejected. |
+| `--sms-volume` | off | Experimental single-volume receiver → one refractive bulk-exit SMS connection to finite emitters. Requires `--sms-mode local` and `--photon-mode off`; environment hits and unsupported paths remain ordinary-PT-owned. Nonzero convergence controls pass, but equal-time adoption is not established. |
 | `--photon-mode <off\|volume>` | `off` | `volume` adds progressive source-to-volume photon gathering. The initial radius is 5% of the static scene bounding-sphere radius and iteration k uses `r_k = r_0 (k+1)^(-1/4)`. The camera gathers once at its selected volume collision, avoiding double counting. Environment, analytic, constant-emissive and textured-emissive sources are sampled with explicit selection probabilities. Unsupported sources and animated/sequence captures fail rather than dropping energy. |
 | `--photon-count <n>` | `4096` | Light paths emitted per photon iteration. The default record capacity is 65,536 and is controlled by `--photon-capacity`; overflow and non-finite work fail the frame. Medium walks resume in bounded chunks through the frame-completion protocol before the camera is accumulated. |
 | `--photon-radius-scale <f>` | `0.05` | Initial volume gather radius as a fraction of the scene bounding-sphere radius; finite and greater than zero. |

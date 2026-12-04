@@ -12,10 +12,12 @@ TEST(SamplingPlan, CaptureUsesExactlyRequestedSamples) {
     }
 }
 
-TEST(SamplingPlan, InteractiveBatchingDoesNotDuplicateHistory) {
-    const auto plan = hyperion::samplingPlan(64U, false);
-    EXPECT_EQ(plan.frameCount, 1U);
-    EXPECT_EQ(plan.samplesPerDispatch, 64U);
+TEST(SamplingPlan, InteractiveUsesOneSamplePerProgressiveFrame) {
+    for (std::uint32_t requested : {1U, 4U, 64U, 256U}) {
+        const auto plan = hyperion::samplingPlan(requested, false);
+        EXPECT_EQ(plan.frameCount, 1U);
+        EXPECT_EQ(plan.samplesPerDispatch, 1U);
+    }
 }
 
 TEST(SamplingPlan, ZeroRequestClampsToOneSample) {

@@ -57,6 +57,7 @@ void pathTracingRaygen()
         payload.mediumG        = 0.0;
         payload.mediumEta      = 1.0;
         payload.mediumFreeDist = 0.0;
+        payload.mediumOwner    = 0u;
         payload.smsSlot = pixelKey*spp+s;
         payload.smsClass = 1u; // clean primary; null/unsupported interactions clear it
         payload.smsCaster = payload.smsCasterMat = 0u;
@@ -64,10 +65,9 @@ void pathTracingRaygen()
         // Distance to the surface the camera ray ends on (kInf for the sky):
         // written by the closest-hit and the miss shader of the first segment.
         payload.primaryT = kInf;
-        // Initialize EVERY slot's metadata, including misses and SMS-off runs: the
-        // resolve/validate pass checks samples/dimensions per slot even when the
-        // phase stays Absent. Collection below stays gated on partition resolution.
-        {
+        // Initialize only live SMS slots. SMS-off uses a zero-capacity queue
+        // with one dummy record, so no per-pixel write is valid or necessary.
+        if (pushConst.smsPartitionResolution != 0u) {
             SmsWorkRecord work = {};
             work.words[7].zw = uint2(hashCombine(pixelKey, pushConst.rngSeed),
                 hashCombine(pushConst.frameIndex, s));

@@ -765,6 +765,18 @@ class SmsPriorAbsorptionFrameFixture : public SmsAbsorptionFrameFixture {
     AbsorptionEnergy priorMetric(std::span<const sm::float4> pixels) override { return absorptionEnergy(pixels); }
 };
 
+TEST_F(SmsFrameFixture, VolumeConfigRejectsSmsOffAndPhotonsAtInitialCreate) {
+    hyperion::PathTracer::Config smsOff{.smsEnabled = false, .smsVolumeEnabled = true};
+    auto rejectedSmsOff = hyperion::PathTracer::create(deviceCtx(), kExtent, *pipeline, sbt, *descriptors, smsOff);
+    ASSERT_FALSE(rejectedSmsOff.has_value());
+    EXPECT_EQ(rejectedSmsOff.error(), VK_ERROR_INITIALIZATION_FAILED);
+
+    hyperion::PathTracer::Config photons{.smsVolumeEnabled = true, .photonEmissionCount = 64U, .photonCapacity = 64U};
+    auto rejectedPhotons = hyperion::PathTracer::create(deviceCtx(), kExtent, *pipeline, sbt, *descriptors, photons);
+    ASSERT_FALSE(rejectedPhotons.has_value());
+    EXPECT_EQ(rejectedPhotons.error(), VK_ERROR_INITIALIZATION_FAILED);
+}
+
 TEST_F(SmsFrameFixture, MirrorMatchesVirtualEmitterEnergyAcrossSeedsAndConverges) {
     double shortMse = 0, longMse = 0;
     for (auto seed : {17U, 91U, 1234U, 2026U}) {

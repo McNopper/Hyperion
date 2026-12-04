@@ -106,6 +106,8 @@ int main(int argc, char* const argv[]) {
                     "Unknown --sms-mode value: '{}' (expected off or local; reuse is Theia-only)", mode);
                 return 2;
             }
+        } else if (std::string_view arg = argv[i]; arg == "--sms-volume") {
+            demoConfig.smsVolumeEnabled = true;
         } else if (std::string_view arg = argv[i]; arg == "--photon-mode") {
             if (i + 1 >= argc) {
                 harmonia::core::Logger::error("--photon-mode requires a value: off or volume");
@@ -126,6 +128,11 @@ int main(int argc, char* const argv[]) {
             harmonia::core::Logger::error("Unrecognized command-line argument: {}", argv[i]);
             return 2;
         }
+    }
+
+    if (demoConfig.smsVolumeEnabled && (!demoConfig.smsEnabled || demoConfig.photonEnabled)) {
+        harmonia::core::Logger::error("--sms-volume requires --sms-mode local and --photon-mode off");
+        return 2;
     }
 
     hyperion::Application app;
