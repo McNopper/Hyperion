@@ -73,6 +73,28 @@ expected noise at 64 samples per pixel.
 
 ---
 
+| playground_meetmat | playground_scissorsmug |
+|:---:|:---:|
+| ![playground_meetmat](screenshots/playground_meetmat.png) | ![playground_scissorsmug](screenshots/playground_scissorsmug.png) |
+
+| playground_topdown | playground_title |
+|:---:|:---:|
+| ![playground_topdown](screenshots/playground_topdown.png) | ![playground_title](screenshots/playground_title.png) |
+
+| bistro_exterior | bistro_wine |
+|:---:|:---:|
+| ![bistro_exterior](screenshots/bistro_exterior.png) | ![bistro_wine](screenshots/bistro_wine.png) |
+
+Two external scenes, converted to Aether TOML and loaded like any other scene. The **OpenPBR Shader
+Playground** in its four camera views, and **Amazon Lumberyard Bistro** (ORCA core) as static scenes
+without the analytic light for rasterization - the environment and the emissive surfaces light them:
+the exterior and the wine cellar. Both are release assets of Aether v1.1.0-pre-alpha, as TOML only.
+
+**OpenPBR Shader Playground Copyright 2024 Adobe. All rights reserved.**
+
+*Amazon Lumberyard Bistro* by Amazon Lumberyard, distributed through NVIDIA's Open Research Content
+Archive (ORCA), licensed under CC BY 4.0.
+
 ## Architecture
 
 Hyperion is one of five repositories that form a rendering pipeline. Dependencies point one way

@@ -50,8 +50,8 @@ executable (`HYPERION_SHADER_DIR`), never from the working directory.
 ## Gotchas
 
 - **Blender for any Cycles/Blender reference work is 5.4 Alpha or newer — never 5.3 or earlier.** The f93
-  reference EXR and every Blender-side comparison (Cycles AOV exports, `meetmat_aov_export.py`,
-  `adapt_and_render.py`) run on a 5.4-alpha build under `C:\Temp\Pathtracing\blender-5.4.0-alpha+…`;
+  reference EXR and every Blender-side comparison (Cycles AOV exports, the meetMAT AOV export script,
+  the adapt-and-render script) run on a 5.4-alpha build under `C:\Temp\Pathtracing\blender-5.4.0-alpha+…`;
   `C:\Temp\Pathtracing\work\blender54\blender_runtime.json` records the active one. Do **not** use the
   system `C:\Program Files\Blender Foundation\Blender 5.3` (or any 5.3-or-earlier build) anywhere in the
   parity workflow — it silently changes the reference. If a tool resolves to a 5.3-or-earlier Blender,

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(hyperion VERSION 1.0.0 LANGUAGES C CXX)
+project(hyperion VERSION 1.1.0 LANGUAGES C CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -230,12 +230,12 @@ endif()
 FetchContent_Declare(
     aether
     GIT_REPOSITORY https://github.com/McNopper/Aether.git
-    GIT_TAG v1.0.0-pre-alpha
+    GIT_TAG v1.1.0-pre-alpha
 )
 FetchContent_Declare(
     harmonia
     GIT_REPOSITORY https://github.com/McNopper/Harmonia.git
-    GIT_TAG v1.0.0-pre-alpha
+    GIT_TAG v1.1.0-pre-alpha
 )
 
 FetchContent_MakeAvailable(aether harmonia)

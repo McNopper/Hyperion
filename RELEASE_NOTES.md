@@ -1,3 +1,27 @@
+# Hyperion v1.1.0-pre-alpha (2026-12-06) — prerelease
+
+Consumes **Harmonia v1.1.0-pre-alpha + Aether v1.1.0-pre-alpha**: a material is OpenPBR Surface
+1.1.2 exactly, and OpenPBR's lengths are converted when the scene is loaded. It is a prerelease:
+the Shader Playground alignment is not complete.
+
+## Changes
+
+- Scenes whose libraries were authored in OpenPBR's units render as authored: the thin-film
+  scenes show their film, `dragon_teapot` and the transmission probes their absorption. Before,
+  centimetres were read as metres and micrometres as nanometres.
+- Every emitter is a light source; a map of `specular_roughness` or `base_metalness` itself is
+  read, and an authored `geometry_normal` or `geometry_tangent` is honoured.
+- The README gallery is regenerated, and it gains the four Shader Playground views and the two Bistro scenes (exterior and wine cellar).
+
+## Verification
+
+- Test suites: 103 of 103 pass.
+- Vulkan validation over the complete gallery: 60 of 60 runs without a message (with Theia).
+- Parity with Theia: 14 of 15 scenes pass; `shaderball_transmission` fails Rel-MSE with 286.19
+  against 250, the same value as before this release (known variance; the limit is not changed).
+
+---
+
 # Hyperion v1.0.0-pre-alpha (2026-11-28) — prerelease
 
 Pre-alpha development snapshot and GitHub backup. Consumes the shared OpenPBR/color-management

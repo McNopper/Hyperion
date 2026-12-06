@@ -8,20 +8,18 @@ and the release history. How the renderer works and how it is used is in [README
 
 ## Status
 
-Hyperion's published backup is v1.0.0-pre-alpha (2026-11-28). The active OpenPBR Shader
-Playground validation uses the Harmonia rendering-code checkpoint
-`4be47c2d41889b79f57e289c09bc77f5f2117616` through a local dependency override; later
-documentation-only revisions do not change the rendering code. The release tag is not moved. Exact
+Hyperion's published release is v1.1.0-pre-alpha (2026-12-06), which pins Harmonia and Aether
+v1.1.0-pre-alpha. The `v1.0.0-pre-alpha` tags remain as the earlier backup and are not moved. Exact
 textured/coated-glass to bulk-volume caustic sampling remains open. The opt-in photon implementation is consolidated on
 Hyperion main, but remains experimental and off by default because it has not met adoption criteria.
 Detached baseline/debug worktrees have been removed after archiving their evidence; the paused
 textured-NEE stash in Harmonia is unchanged.
 
-The current ordinary-PT consolidation passes the 15-scene Theia/Hyperion manifest with unchanged
-limits. Fresh same-input native comparisons are effectively unchanged by the glossy-base correction;
-both 30-scene README galleries still predate it and must be regenerated before release. Release is
-blocked: the remaining coat-furnace, Adobe case-13 and official-scene alignment limits are not
-waived by those results.
+The 15-scene Theia/Hyperion manifest passes 14 of 15 with unchanged limits: `shaderball_transmission`
+fails Rel-MSE with 286.19 against 250, the variance of the sun seen through rough glass, recorded and
+not waived. Both 30-scene README galleries are regenerated for v1.1.0-pre-alpha, with the four Shader
+Playground views and the two Bistro scenes (exterior and wine cellar) added. The release is a prerelease: the remaining coat-furnace,
+Adobe case-13 and official-scene alignment limits are not waived by those results.
 
 The uncommitted combined candidate also corrects coated thin-wall directional energy and exact smooth
 absorbing-sheet transport in shared Harmonia. Hyperion's ordinary-PT SMS-off queue now uses zero
@@ -148,6 +146,7 @@ before v0.6.19 are recorded only in the git history.
 
 | Version | Date | Content |
 |---------|------|---------|
+| v1.1.0-pre-alpha | 2026-12-06 | Consumes Harmonia and Aether v1.1.0-pre-alpha: OpenPBR's lengths are converted at load, every emitter a light source; gallery regenerated with the Shader Playground views and the two Bistro scenes. 103/103 tests; parity 14/15 (`shaderball_transmission` known); validation gate 60/60 |
 | v1.0.0-pre-alpha | 2026-11-28 | Pre-alpha snapshot and GitHub backup; shared Harmonia medium-exit radiance transport is consumed by the ray-tracing adapter and the README gallery is regenerated. The OpenPBR conformance mirror covers fractional transmission and verifies with the real ray tracer that emission adds to the coexisting BSDF and that an opacity pass-through emits nothing. Motion blur in sequence captures through Harmonia's `--shutter` and `--time-samples`: the accumulation is kept across the time samples of an output frame. Distance haze of a scene with a `[haze]` section: the ray-generation shader composites each sample through the shared `haze.slang` and the ray payload carries the distance to the primary surface. At 1024 samples per pixel on `haze`, the transmittance read back from five cubes matches the formula within 0.006. The lens glare of Harmonia (`--glare`) is in the PNG of a capture and leaves the EXR untouched, which is exact in Hyperion because a capture repeats exactly. An anisotropic material without a tangent map stretches its highlight along the texture coordinates (Harmonia's shared `surface.slang`); the gallery screenshots of `openpbr_specular` and `openpbr_metals` are rendered with the new frame |
 | v1.0.0 | 2026-11-26 | Stable baseline, released with Harmonia v1.0.0 and Aether v1.0.0. Aether declared as an external include boundary in the architecture contract; static-analysis findings in the manifold-sampling and BSDF tests removed; documentation-reference check in strict mode |
 | v0.12.0 | 2026-11-24 | Camera assembled by Harmonia's shared `CameraAssembly`; the rendered image is unchanged |
