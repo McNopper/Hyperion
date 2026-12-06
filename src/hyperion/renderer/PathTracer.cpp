@@ -63,7 +63,8 @@ struct PhotonPathStateUpload {
     sm::float3 mediumAlbedo{};
     float mediumG = 0.0F;
     float mediumEta = 0.0F;
-    std::array<std::uint32_t, 3> pad{};
+    std::uint32_t bulkSss = 0U;
+    std::array<std::uint32_t, 2> pad{};
 };
 static_assert(sizeof(PhotonPathStateUpload) == 112);
 
@@ -201,13 +202,12 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
 
     // Light-path AOV buckets (LIGHT_PATH_AOV_DESIGN.md): 8 float3 per pixel, written by raygen
     // when aovEnabled. Host-readable (GPU_TO_CPU) so the capture can read them into the AOV EXR.
-    auto aovBuffer = harmonia::core::Buffer::create(ctx,
-                                                    VkDeviceSize{renderExtent.width} * renderExtent.height * 8U * 4U *
-                                                        sizeof(float),
-                                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                                                    VMA_MEMORY_USAGE_GPU_TO_CPU,
-                                                    "hyperion.aovBuckets");
+    auto aovBuffer =
+        harmonia::core::Buffer::create(ctx,
+                                       VkDeviceSize{renderExtent.width} * renderExtent.height * 8U * 4U * sizeof(float),
+                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                       VMA_MEMORY_USAGE_GPU_TO_CPU,
+                                       "hyperion.aovBuckets");
     if (!aovBuffer)
         return std::unexpected(aovBuffer.error());
     if (aovBuffer->mappedData() == nullptr)
@@ -215,9 +215,10 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
     // Zero before the first accumulation frame: raygen accumulates (+) across the capture's
     // frames, so the buffer must start clean (single-capture; a sequence re-zeroes per output
     // frame when the AOV gains a reset hook).
-    std::memset(aovBuffer->mappedData(), 0,
-                static_cast<std::size_t>(VkDeviceSize{renderExtent.width} * renderExtent.height * 8U * 4U *
-                                         sizeof(float)));
+    std::memset(
+        aovBuffer->mappedData(),
+        0,
+        static_cast<std::size_t>(VkDeviceSize{renderExtent.width} * renderExtent.height * 8U * 4U * sizeof(float)));
 
     hyperion::PathTracer tracer;
     tracer.m_ctx = &ctx;
@@ -291,8 +292,8 @@ void hyperion::PathTracer::writeFrameDescriptors(VkCommandBuffer cmd,
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_rtPipeline);
     // MOD1: write set 0 via descriptor buffer + bind both sets.
-    m_descriptors->updateFrameSet(*m_ctx, tlasHandle, hdrImage.view(), m_cameraBuffer, gNormal.view(), gDepth.view(),
-                                  m_aovBuffer);
+    m_descriptors->updateFrameSet(
+        *m_ctx, tlasHandle, hdrImage.view(), m_cameraBuffer, gNormal.view(), gDepth.view(), m_aovBuffer);
     m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
 }
 

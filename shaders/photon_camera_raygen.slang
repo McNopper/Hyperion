@@ -55,6 +55,7 @@ void pathTracingRaygen()
         payload.mediumAlbedo   = 0.0.xxx;
         payload.mediumG        = 0.0;
         payload.mediumEta      = 1.0;
+        payload.mediumBulkSss  = false;
         payload.mediumFreeDist = 0.0;
         payload.mediumOwner    = 0u;
         payload.smsSlot = pixelKey*spp+s;

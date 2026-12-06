@@ -39,11 +39,7 @@ struct HyperionTracer : ITracer {
     }
 }
 
-/// Step 3 (bulk subsurface random walk): handle a ray that struck geometry while inside the
-/// medium — a boundary crossing. All walk math (transmittance, Fresnel exit/TIR) lives in the
-/// shared `medium_walk` module; this thin shim just maps RayPayload <-> the helpers. Uses the
-/// GEOMETRIC normal (interpolated shading normals can fake a wrong-sided interface); hit.geoNormal
-/// is the RAW outward-winding normal (dielectric-sidedness contract).
+/// RayPayload <-> SMS path-state mappers (SMS bookkeeping only; never estimator state).
 SmsPathState smsPayloadPath(RayPayload payload) {
     return makeSmsPathState(payload.smsClass,uint2(payload.smsCaster,payload.smsCasterMat),payload.smsPrefixSpecular);
 }
@@ -52,6 +48,131 @@ void smsStorePayloadPath(inout RayPayload payload,SmsPathState path) {
     payload.smsPrefixSpecular=path.prefixSpecular;
 }
 
+/// Path-walk state for a surface vertex: everything the shared surface estimator reads back
+/// from the ray, with the per-vertex bookkeeping reset. Used by real surface hits and by the
+/// bulk-subsurface exit vertex so both run the identical estimator path.
+PathState surfacePathState(RayPayload payload)
+{
+    PathState state;
+    state.radiance       = payload.radiance;
+    state.throughput     = payload.throughput;
+    state.depth          = payload.depth;
+    state.seed           = payload.seed;
+    state.terminated     = false;
+    state.specularBounce = payload.specularBounce;
+    state.passedThrough  = false;
+    state.matteHoldout   = false;
+    state.lastBsdfPdf    = payload.lastBsdfPdf;
+    state.nextOrigin     = payload.origin;
+    state.nextDirection  = payload.direction;
+    state.insideMedium   = payload.insideMedium;
+    state.mediumSigmaT   = payload.mediumSigmaT;
+    state.mediumAlbedo   = payload.mediumAlbedo;
+    state.mediumG        = payload.mediumG;
+    state.mediumEta      = payload.mediumEta;
+    state.mediumBulkSss  = payload.mediumBulkSss;
+    state.captureRe      = 0u; // GI-ENH (a) capture is Theia-only; zero here keeps
+    state.reCaptured     = 0u; // integrateSurface's capture branch inert for Hyperion.
+    state.surfaceCount   = 0u;
+    state.captureTarget  = 0u;
+    state.disableRR      = 0u; // Hyperion always applies RR (ground truth)
+    state.rec.flags      = 0u;
+    // Light-path AOV: carry the accumulated buckets + the depth-0 lobe identity across bounces
+    // exactly like `radiance`. integrateSurface sets aovComponent at depth 0; deeper bounces read
+    // the carried value so every continuation contribution lands in aovComponent_*_indirect.
+    state.aov            = payload.aov;
+    state.aovComponent   = payload.aovComponent;
+    state.aovEnabled     = payload.aovEnabled;
+    return state;
+}
+
+/// Store the surface estimator's result back into the ray payload.
+void storeSurfacePathState(inout RayPayload payload, PathState state)
+{
+    payload.radiance       = state.radiance;
+    payload.throughput     = state.throughput;
+    payload.seed           = state.seed;
+    payload.terminated     = state.terminated;
+    payload.specularBounce = state.specularBounce;
+    payload.passedThrough  = state.passedThrough;
+    payload.lastBsdfPdf    = state.lastBsdfPdf;
+    payload.origin         = state.nextOrigin;
+    payload.direction      = state.nextDirection;
+    payload.insideMedium   = state.insideMedium;
+    payload.mediumSigmaT   = state.mediumSigmaT;
+    payload.mediumAlbedo   = state.mediumAlbedo;
+    payload.mediumG        = state.mediumG;
+    payload.mediumEta      = state.mediumEta;
+    payload.mediumBulkSss  = state.mediumBulkSss;
+    payload.aov            = state.aov;
+    payload.aovComponent   = state.aovComponent;
+    payload.aovEnabled     = state.aovEnabled;
+}
+
+/// Bulk-subsurface walk exit (Cycles subsurface_scatter -> subsurface_shader_data_setup).
+/// OpenPBR defines the subsurface slab as a dielectric interface over a volume and leaves the
+/// medium transport to the implementation; the reference renderer uses the BSSRDF
+/// approximation in which the walk ends at its first contact with the object's EXTERIOR - no
+/// exit Fresnel, no total internal reflection; an interior cavity wall reflects the walk
+/// (mediumAtExterior) - and the exit point becomes a WHITE-DIFFUSE
+/// vertex for ALL light: analytic, emissive-triangle and environment NEE with the usual MIS
+/// pairing, then a cosine-weighted continuation, exactly a Lambertian surface of unit albedo
+/// (the medium's color rides the walk's throughput). This replaces a hybrid exit (white-diffuse
+/// NEE for analytic lights, an unpaired refracted ray for everything else) that delivered
+/// 0.61/0.60/0.78 of Cycles per channel under the environment map alone (analytic light only:
+/// 0.92/0.89/1.01) on the crumpledPaper probe.
+void shadeBulkSssExit(inout RayPayload payload, HitInfo hit)
+{
+    const float3 wo = normalize(WorldRayDirection()); // the walk's outgoing direction
+    // Cycles reverses the walk ray at the exit point ("Pretend ray is coming from the outside")
+    // and lets the regular backfacing test orient the exit point's normals TOWARD that ray: the
+    // exit normal points ALONG the walk direction, into whatever the walk is entering - the
+    // exterior for a contact with the far side of the boundary, or an interior cavity for a
+    // contact with a surface that faces the walk (an inner shell of the same object, which the
+    // walk reaches as a boundary too). Orienting by the winding normal instead leaves `wo`
+    // back-facing at such a contact and sends the exit vertex's continuation into the cavity
+    // with an inverted frame.
+    const float3 N    = dot(hit.normal,    wo) >= 0.0 ? hit.normal    : -hit.normal;
+    const float3 geoN = dot(hit.geoNormal, wo) >= 0.0 ? hit.geoNormal : -hit.geoNormal;
+    // Leaving the medium restores the radiance scale the entry transport divided out.
+    payload.throughput *= transmissionTransportScale(1.0 / max(payload.mediumEta, 1.0e-4), false);
+    payload.insideMedium  = false;
+    payload.mediumBulkSss = false;
+
+    float3 T, B;
+    buildAnisotropyFrame(N, hit.tangent, T, B);
+    SurfaceHit surf;
+    surf.position  = hit.position;
+    surf.shadowPos = hit.position;
+    surf.normal    = N;
+    surf.geoNormal = geoN;
+    surf.backface  = false;
+    surf.T = T; surf.B = B;
+    surf.coatN = N; surf.coatT = T; surf.coatB = B;
+    surf.mat = whiteDiffuseExitMaterial();
+    surf.wo  = wo;
+    surf.matte = false;
+
+    PathState state = surfacePathState(payload);
+    HyperionTracer tracer;
+    integrateSurface(tracer, surf,
+        pushConst.emissiveTriangleCount, emissiveTriangles, emissiveCdf,
+        envMarginalCdf, envConditionalCdf,
+        pushConst.envImportanceWidth, pushConst.envImportanceHeight,
+        (pushConst.hasEnvMap != 0u), pushConst.envLuminanceScale, pushConst.environmentRotation,
+        envMap, envSampler,
+        lights, pushConst.analyticLightCount, true,
+        state);
+    storeSurfacePathState(payload, state);
+}
+
+/// Step 3 (walk boundary): a ray struck its medium's owner while inside it. All walk math
+/// (transmittance, Fresnel exit/TIR) lives in the shared `medium_walk` module; this shim maps
+/// RayPayload <-> the helpers. A bulk-subsurface walk ends at a white-diffuse vertex
+/// (shadeBulkSssExit); a transmission-volume walk - a real dielectric_volume interior, as in
+/// Cycles' volumetric path tracing - exits by refraction through the interface. Boundaries use
+/// the GEOMETRIC normal (interpolated shading normals can fake a wrong-sided interface);
+/// hit.geoNormal is the RAW outward-winding normal (dielectric-sidedness contract).
 void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
 {
     float3 outwardN = hit.geoNormal;
@@ -59,57 +180,45 @@ void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
     mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT, payload.mediumAlbedo,
                                 mediumIsPureAbsorber(payload.mediumAlbedo), RayTCurrent());
 
+    // A bulk-subsurface walk ends at its first contact with the object's EXTERIOR. At an interior
+    // cavity wall (a surface of the same object that faces the walk) it reflects like a
+    // transmission-volume walk: mediumResolveExit mirrors there (mediumAtExterior).
+    const bool bulkSssExit = payload.mediumBulkSss &&
+                             mediumAtExterior(WorldRayDirection(), outwardN);
     float3 outOrigin, outDir;
-    bool exited = mediumResolveExit(payload.throughput, payload.seed, payload.mediumEta,
-                                    WorldRayDirection(), outwardN, hit.position,
-                                    outOrigin, outDir);
-    payload.direction = outDir;
-    payload.origin    = outOrigin;
+    bool exited = bulkSssExit;
+    if (!bulkSssExit) {
+        exited = mediumResolveExit(payload.throughput, payload.seed, payload.mediumEta,
+                                   WorldRayDirection(), outwardN, hit.position,
+                                   outOrigin, outDir);
+        payload.direction = outDir;
+        payload.origin    = outOrigin;
+    }
+
+    if (pushConst.smsPartitionResolution != 0u) {
+        SmsPathState path=smsPayloadPath(payload);
+        // The experimental volume SMS estimates a REFRACTIVE walk exit toward a finite emitter.
+        // A bulk-subsurface exit is a white-diffuse vertex, which that estimator does not model,
+        // so the slice is never offered here; such paths stay PT-owned. (Transmission-volume
+        // walks never qualified: smsVolumeBoundarySupported requires a subsurface substrate.)
+        smsAdvancePathMediumBoundary(path,exited,uint2(hit.instanceIndex,instances[hit.instanceIndex].materialIndex),
+            mediumIsPureAbsorber(payload.mediumAlbedo),WorldRayDirection(),outwardN,false);
+        smsStorePayloadPath(payload,path);
+    }
+
+    if (bulkSssExit) {
+        shadeBulkSssExit(payload, hit);
+        return;
+    }
     if (exited) {
         payload.insideMedium = false;
+        payload.mediumBulkSss = false;
         // Tail-only MIS repair for the source-proven stale-state defect: after a rough
         // medium walk the continuation no longer carries the entry BTDF's PDF/type. Mark
         // it unpaired so the BSDF continuation is not mis-weighted against env NEE and a
         // directly-hit emitter is not wrongly suppressed (both consumed stale state before).
         payload.specularBounce = true;
         payload.lastBsdfPdf = 1.0e30;
-        payload.walkExitTail = true;
-        // Cycles parity (kernel/integrator/subsurface.h subsurface_shader_data_setup): the
-        // walk's exit point is a WHITE-DIFFUSE vertex (weight 1 - the medium's color rides
-        // the walk's throughput). Analytic lights are NEE-only and unreachable by rays, so
-        // they must be collected HERE; env/emissive-triangle light stays on the unpaired
-        // continuation above to remain single-counted.
-        if (pushConst.analyticLightCount > 0u && isOpenPbrBulkSss(materials[instances[hit.instanceIndex].materialIndex])) {
-            SurfaceHit exitSurf;
-            exitSurf.position  = hit.position;
-            exitSurf.shadowPos = hit.position;
-            exitSurf.normal    = outwardN;
-            exitSurf.geoNormal = outwardN;
-            exitSurf.backface  = false;
-            exitSurf.T = float3(1.0, 0.0, 0.0);
-            exitSurf.B = float3(0.0, 1.0, 0.0);
-            exitSurf.coatN = outwardN;
-            exitSurf.coatT = exitSurf.T;
-            exitSurf.coatB = exitSurf.B;
-            exitSurf.mat = materials[instances[hit.instanceIndex].materialIndex];
-            exitSurf.wo = -normalize(WorldRayDirection());
-            exitSurf.matte = false;
-            HyperionTracer exitTracer;
-            payload.radiance += payload.throughput * evalAnalyticLightNEE(
-                exitTracer, exitSurf, lights, pushConst.analyticLightCount, payload.seed, true);
-        }
-    }
-    if (pushConst.smsPartitionResolution != 0u) {
-        SmsPathState path=smsPayloadPath(payload);
-        bool volumeSupported = false;
-        if (pushConst.smsVolumeEnabled != 0u && path.kind == 6u) {
-            GpuMaterial mediumMaterial = materials[instances[hit.instanceIndex].materialIndex];
-            volumeSupported = dot(WorldRayDirection(), outwardN) > 0.0 &&
-                smsVolumeBoundarySupported(mediumMaterial, payload.mediumSigmaT, payload.mediumEta);
-        }
-        smsAdvancePathMediumBoundary(path,exited,uint2(hit.instanceIndex,instances[hit.instanceIndex].materialIndex),
-            mediumIsPureAbsorber(payload.mediumAlbedo),WorldRayDirection(),outwardN,volumeSupported);
-        smsStorePayloadPath(payload,path);
     }
 }
 
@@ -188,35 +297,7 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     surf.wo  = wo;
     surf.matte = (instance.flags & kInstanceFlagMatte) != 0u;
 
-    PathState state;
-    state.radiance       = payload.radiance;
-    state.throughput     = payload.throughput;
-    state.depth          = payload.depth;
-    state.seed           = payload.seed;
-    state.terminated     = false;
-    state.specularBounce = payload.specularBounce;
-    state.passedThrough  = false;
-    state.matteHoldout   = false;
-    state.lastBsdfPdf    = payload.lastBsdfPdf;
-    state.nextOrigin     = payload.origin;
-    state.nextDirection  = payload.direction;
-    state.insideMedium   = payload.insideMedium;
-    state.mediumSigmaT   = payload.mediumSigmaT;
-    state.mediumAlbedo   = payload.mediumAlbedo;
-    state.mediumG        = payload.mediumG;
-    state.mediumEta      = payload.mediumEta;
-    state.captureRe      = 0u; // GI-ENH (a) capture is Theia-only; zero here keeps
-    state.reCaptured     = 0u; // integrateSurface's capture branch inert for Hyperion.
-    state.surfaceCount   = 0u;
-    state.captureTarget  = 0u;
-    state.disableRR      = 0u; // Hyperion always applies RR (ground truth)
-    state.rec.flags      = 0u;
-    // Light-path AOV: carry the accumulated buckets + the depth-0 lobe identity across bounces
-    // exactly like `radiance`. integrateSurface sets aovComponent at depth 0; deeper bounces read
-    // the carried value so every continuation contribution lands in aovComponent_*_indirect.
-    state.aov            = payload.aov;
-    state.aovComponent   = payload.aovComponent;
-    state.aovEnabled     = payload.aovEnabled;
+    PathState state = surfacePathState(payload);
 
     HyperionTracer tracer;
     integrateSurface(tracer, surf,
@@ -234,24 +315,7 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
         smsStorePayloadPath(payload,smsPath);
     }
 
-    payload.radiance       = state.radiance;
-    payload.throughput     = state.throughput;
-    payload.seed           = state.seed;
-    payload.terminated     = state.terminated;
-    payload.specularBounce = state.specularBounce;
-    payload.passedThrough  = state.passedThrough;
-    payload.lastBsdfPdf    = state.lastBsdfPdf;
-    payload.walkExitTail   = false;
-    payload.origin         = state.nextOrigin;
-    payload.direction      = state.nextDirection;
-    payload.insideMedium   = state.insideMedium;
-    payload.mediumSigmaT   = state.mediumSigmaT;
-    payload.mediumAlbedo   = state.mediumAlbedo;
-    payload.mediumG        = state.mediumG;
-    payload.mediumEta      = state.mediumEta;
-    payload.aov            = state.aov;
-    payload.aovComponent   = state.aovComponent;
-    payload.aovEnabled     = state.aovEnabled;
+    storeSurfacePathState(payload, state);
 }
 
 // A hit while insideMedium that is NOT the medium's owner (e.g. a bubble inside water) is a
@@ -268,6 +332,7 @@ void shadeNonOwnerInsideMedium(inout RayPayload payload, HitInfo hit)
     const float3 savedAlbedo = payload.mediumAlbedo;
     const float  savedG      = payload.mediumG;
     const float  savedEta    = payload.mediumEta;
+    const bool   savedBulkSss = payload.mediumBulkSss;
     shadeSurface(payload, hit);
     if (payload.insideMedium) {
         // The surface entered a NEW medium: this surface owns it.
@@ -280,6 +345,7 @@ void shadeNonOwnerInsideMedium(inout RayPayload payload, HitInfo hit)
         payload.mediumAlbedo = savedAlbedo;
         payload.mediumG      = savedG;
         payload.mediumEta    = savedEta;
+        payload.mediumBulkSss = savedBulkSss;
     }
 }
 

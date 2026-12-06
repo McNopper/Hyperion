@@ -25,7 +25,10 @@ void savePhotonPath(uint pathIndex, RayPayload payload, bool pending)
     saved.mediumAlbedo = payload.mediumAlbedo;
     saved.mediumG = payload.mediumG;
     saved.mediumEta = payload.mediumEta;
-    saved._pad = uint3(0);
+    // The walk's classification must survive the pause: a bulk-subsurface walk exits at a
+    // white-diffuse vertex, a transmission volume by refraction (shadePhotonMediumBoundary).
+    saved.bulkSss = payload.mediumBulkSss ? 1u : 0u;
+    saved._pad = uint2(0, 0);
     pushConst.photonPaths[pathIndex] = saved;
     if (pending) InterlockedAdd(pushConst.photonStatus.pendingPaths, 1u);
 }
@@ -163,12 +166,14 @@ bool probePhotonSourceMedium(inout RayPayload payload)
         payload.mediumG = medium.g;
         payload.mediumEta = medium.eta;
         payload.insideMedium = true;
+        payload.mediumBulkSss = false; // a source-containment medium, not a sampled BSSRDF
     } else {
         payload.mediumSigmaT = 0.0.xxx;
         payload.mediumAlbedo = 0.0.xxx;
         payload.mediumG = 0.0;
         payload.mediumEta = 1.0;
         payload.insideMedium = false;
+        payload.mediumBulkSss = false;
     }
     payload.origin = target;
     payload.direction = sourceDirection;
@@ -204,6 +209,10 @@ void traceScenePhotons(bool resume)
         payload.passedThrough = saved.passedThrough != 0u;
         payload.lastBsdfPdf = 0.0;
         payload.insideMedium = saved.insideMedium != 0u;
+        // Restore the walk's classification saved with the chunk: a path paused inside a
+        // bulk-subsurface walk must still exit at its white-diffuse vertex, exactly like one
+        // that never crossed a chunk boundary.
+        payload.mediumBulkSss = saved.bulkSss != 0u;
         payload.mediumSigmaT = saved.mediumSigmaT;
         payload.mediumAlbedo = saved.mediumAlbedo;
         payload.mediumG = saved.mediumG;
@@ -245,6 +254,7 @@ void traceScenePhotons(bool resume)
         payload.mediumAlbedo   = 0.0.xxx;
         payload.mediumG        = 0.0;
         payload.mediumEta      = 1.0;
+        payload.mediumBulkSss  = false;
         payload.mediumFreeDist = 0.0;
         payload.smsSlot = 0u;
         payload.smsClass = 1u;
@@ -263,6 +273,7 @@ void traceScenePhotons(bool resume)
             payload.mediumG = medium.g;
             payload.mediumEta = medium.eta;
             payload.insideMedium = true;
+            payload.mediumBulkSss = false; // light-source medium: exits are plain refractions
         }
         if (needsMediumProbe) {
             payload.smsCaster = probeSourceInstance;

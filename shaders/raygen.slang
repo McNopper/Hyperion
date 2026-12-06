@@ -53,12 +53,12 @@ void pathTracingRaygen()
         payload.matteHoldout   = false;
         payload.photonPass     = false;
         payload.lastBsdfPdf    = 0.0;
-        payload.walkExitTail   = false;
         payload.insideMedium   = false;
         payload.mediumSigmaT   = 0.0.xxx;
         payload.mediumAlbedo   = 0.0.xxx;
         payload.mediumG        = 0.0;
         payload.mediumEta      = 1.0;
+        payload.mediumBulkSss  = false;
         payload.mediumFreeDist = 0.0;
         payload.mediumOwner    = 0u;
         payload.smsSlot = pixelKey*spp+s;

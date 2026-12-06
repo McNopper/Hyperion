@@ -30,7 +30,7 @@ struct PhotonPathState {
     RngState seed; uint eventIndex;
     float3 mediumSigmaT; uint insideMedium;
     float3 mediumAlbedo; float mediumG;
-    float mediumEta; uint3 _pad;
+    float mediumEta; uint bulkSss; uint2 _pad;
 };
 
 struct PhotonLightMedium {
@@ -98,11 +98,6 @@ struct RayPayload {
     // null interaction, exactly like a medium free-flight segment.
     bool   passedThrough : read(caller, closesthit)       : write(caller, closesthit);
     float  lastBsdfPdf   : read(caller, closesthit, miss) : write(caller, closesthit);
-    // Walk-exit continuation tail: the medium walk's exit point already collected analytic
-    // light at its white-diffuse exit vertex (evalAnalyticLightNEE whiteDiffuseOverride),
-    // so this continuation must NOT also collect analytic rect-light hits in the miss
-    // shader (that would double-deliver the same direct light). Reset at the next surface.
-    bool   walkExitTail  : read(caller, closesthit, miss) : write(caller, closesthit);
     // Step 3 (bulk subsurface random walk): when true, the NEXT TraceRay call is a segment
     // of a volumetric random walk rather than an ordinary bounce — raygen caps its TMax to
     // a freshly-sampled free-flight distance, a miss is a scattering event (miss.slang), and
@@ -116,6 +111,12 @@ struct RayPayload {
     float3 mediumAlbedo   : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     float  mediumG        : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     float  mediumEta      : read(caller, closesthit, miss) : write(caller, closesthit, miss);
+    // True while `insideMedium` is a bulk-subsurface walk (not a transmission volume): its
+    // exit boundary is then Cycles' white-diffuse vertex (shadeBulkSssExit). Set from the
+    // TEXTURED entry event and carried with the walk - never re-derived from the untextured
+    // material at the exit, whose subsurface_weight is 0 whenever that weight exists only as
+    // a texture map.
+    bool   mediumBulkSss : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     float  mediumFreeDist : read(caller, closesthit, miss) : write(caller, closesthit, miss);
     uint   smsSlot       : read(caller, closesthit, miss) : write(caller);
     uint   smsClass      : read(caller, closesthit, miss) : write(caller, closesthit, miss);

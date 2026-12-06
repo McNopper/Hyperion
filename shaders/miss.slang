@@ -63,15 +63,15 @@ void backgroundMiss(inout RayPayload payload)
     // MIS-paired analytic rect lights: a continuation ray that missed all geometry may still
     // hit an extended analytic light (balanced against the previous vertex's NEE area sample
     // inside evalAnalyticRectLightHits). The panel occludes the environment behind it.
-    // A walk-exit tail is exempt: its exit vertex already collected analytic light at full
-    // weight (white-diffuse exit vertex), so a hit here would double-deliver.
+    // The refracted tail of a transmission-volume walk arrives with a delta-chain pdf and
+    // takes the hit at full weight: no NEE sampled its direction, and the white-diffuse exit
+    // of a bulk-subsurface walk is a regular paired vertex whose continuation is MIS-weighted
+    // like any other.
     bool hitRectLight = false;
     float3 rectContrib = 0.0.xxx;
-    if (!payload.walkExitTail) {
-        rectContrib = evalAnalyticRectLightHits(
-            WorldRayOrigin(), WorldRayDirection(), payload.lastBsdfPdf, payload.specularBounce,
-            lights, pushConst.analyticLightCount, hitRectLight);
-    }
+    rectContrib = evalAnalyticRectLightHits(
+        WorldRayOrigin(), WorldRayDirection(), payload.lastBsdfPdf, payload.specularBounce,
+        lights, pushConst.analyticLightCount, hitRectLight);
     if (hitRectLight) {
         const float3 lcontrib = payload.throughput * rectContrib;
         payload.radiance += lcontrib;
