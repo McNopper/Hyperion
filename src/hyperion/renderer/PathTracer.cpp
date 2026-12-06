@@ -199,6 +199,26 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
         photonDispatchBuffer = std::move(*photonBuf);
     }
 
+    // Light-path AOV buckets (LIGHT_PATH_AOV_DESIGN.md): 8 float3 per pixel, written by raygen
+    // when aovEnabled. Host-readable (GPU_TO_CPU) so the capture can read them into the AOV EXR.
+    auto aovBuffer = harmonia::core::Buffer::create(ctx,
+                                                    VkDeviceSize{renderExtent.width} * renderExtent.height * 8U * 4U *
+                                                        sizeof(float),
+                                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                                    VMA_MEMORY_USAGE_GPU_TO_CPU,
+                                                    "hyperion.aovBuckets");
+    if (!aovBuffer)
+        return std::unexpected(aovBuffer.error());
+    if (aovBuffer->mappedData() == nullptr)
+        return std::unexpected(VK_ERROR_INITIALIZATION_FAILED);
+    // Zero before the first accumulation frame: raygen accumulates (+) across the capture's
+    // frames, so the buffer must start clean (single-capture; a sequence re-zeroes per output
+    // frame when the AOV gains a reset hook).
+    std::memset(aovBuffer->mappedData(), 0,
+                static_cast<std::size_t>(VkDeviceSize{renderExtent.width} * renderExtent.height * 8U * 4U *
+                                         sizeof(float)));
+
     hyperion::PathTracer tracer;
     tracer.m_ctx = &ctx;
     tracer.m_rtPipeline = pipeline.rtPipeline();
@@ -214,6 +234,7 @@ hyperion::PathTracer::create(const harmonia::DeviceContext& ctx,
     tracer.m_cameraBuffer = std::move(*cameraBuffer);
     tracer.m_indirectDispatchBuffer = std::move(indirectDispatchBuffer);
     tracer.m_photonDispatchBuffer = std::move(photonDispatchBuffer);
+    tracer.m_aovBuffer = std::move(*aovBuffer);
     tracer.m_raygen = sbt.raygenRegion();
     tracer.m_miss = sbt.missRegion();
     tracer.m_hit = sbt.hitRegion();
@@ -270,7 +291,8 @@ void hyperion::PathTracer::writeFrameDescriptors(VkCommandBuffer cmd,
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, m_rtPipeline);
     // MOD1: write set 0 via descriptor buffer + bind both sets.
-    m_descriptors->updateFrameSet(*m_ctx, tlasHandle, hdrImage.view(), m_cameraBuffer, gNormal.view(), gDepth.view());
+    m_descriptors->updateFrameSet(*m_ctx, tlasHandle, hdrImage.view(), m_cameraBuffer, gNormal.view(), gDepth.view(),
+                                  m_aovBuffer);
     m_descriptors->bindSceneSet(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR);
 }
 
@@ -306,6 +328,7 @@ void hyperion::PathTracer::pushFrameConstants(VkCommandBuffer cmd,
                 .smsWork = m_sms.workBuffer().deviceAddress(),
                 .hazeDensity = m_config.hazeDensity,
                 .hazeHeight = m_config.hazeHeight,
+                .aovEnabled = m_config.aovEnabled ? 1U : 0U,
             },
         .photonRecords = m_photonRecords.deviceAddress(),
         .photonStatus = m_photonStatus.deviceAddress(),
@@ -329,6 +352,24 @@ void hyperion::PathTracer::pushFrameConstants(VkCommandBuffer cmd,
         .smsVolumeEnabled = m_config.smsVolumeEnabled ? 1U : 0U,
     };
     vkCmdPushConstants(cmd, m_pipelineLayout, VK_SHADER_STAGE_ALL, 0, sizeof(pushConstants), &pushConstants);
+}
+
+void hyperion::PathTracer::readAovBuckets(std::vector<float>& out) const {
+    const std::size_t elems = static_cast<std::size_t>(m_extent.width) * m_extent.height * 8U;
+    out.assign(elems * 3U, 0.0F); // tightly-packed RGB output for the EXR writer
+    if (!m_aovBuffer.isValid() || m_aovBuffer.mappedData() == nullptr) {
+        return;
+    }
+    // The GPU buffer is std430 float4 (16-byte stride); read it raw then repack .xyz to RGB.
+    std::vector<float> raw(elems * 4U);
+    if (m_aovBuffer.readData(raw.data(), raw.size() * sizeof(float)) != VK_SUCCESS) {
+        return;
+    }
+    for (std::size_t i = 0; i < elems; ++i) {
+        out[i * 3U + 0U] = raw[i * 4U + 0U];
+        out[i * 3U + 1U] = raw[i * 4U + 1U];
+        out[i * 3U + 2U] = raw[i * 4U + 2U];
+    }
 }
 
 VkResult

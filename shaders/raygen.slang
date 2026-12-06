@@ -13,6 +13,8 @@ void pathTracingRaygen()
 
     uint pixelKey = launchID.x + launchID.y * launchDim.x;
     float3 totalRadiance = 0.0.xxx;
+    AovBuckets totalAov = aovEmpty();   ///< light-path AOV, exposed like totalRadiance (sum == beauty)
+    const bool aovOn = pushConst.aovEnabled != 0u;
     const uint spp = max(pushConst.samplesPerPixel, 1u);
 
     for (uint s = 0; s < spp; ++s) {
@@ -51,6 +53,7 @@ void pathTracingRaygen()
         payload.matteHoldout   = false;
         payload.photonPass     = false;
         payload.lastBsdfPdf    = 0.0;
+        payload.walkExitTail   = false;
         payload.insideMedium   = false;
         payload.mediumSigmaT   = 0.0.xxx;
         payload.mediumAlbedo   = 0.0.xxx;
@@ -65,6 +68,11 @@ void pathTracingRaygen()
         // Distance to the surface the camera ray ends on (kInf for the sky):
         // written by the closest-hit and the miss shader of the first segment.
         payload.primaryT = kInf;
+        // Light-path AOV: zero the per-path buckets, carry the gate + a lobe-identity sentinel.
+        // integrateSurface classifies aovComponent at depth 0; deeper bounces read the carried value.
+        payload.aov          = aovEmpty();
+        payload.aovComponent = 0u;
+        payload.aovEnabled   = pushConst.aovEnabled;
         // Initialize only live SMS slots. SMS-off uses a zero-capacity queue
         // with one dummy record, so no per-pixel write is valid or necessary.
         if (pushConst.smsPartitionResolution != 0u) {
@@ -83,7 +91,12 @@ void pathTracingRaygen()
         // hundreds of internal segments; charging each against maxDepth would starve the
         // surrounding light transport. Medium segments consume their own budget and do NOT advance
         // payload.depth; a global iteration cap guarantees termination.
-        const uint kMaxMediumWalk = 256u;
+        // The cap is a SAFETY NET ONLY and must stay far above any physical walk: it kills
+        // paths without compensation, so every walk that reaches it loses its energy outright.
+        // A diffusive white-medium walk needs ~(R/MFP)^2 events (a 0.01 m MFP through a 2 m
+        // prop = ~10^4 events); measured on the achromatic dense white furnace (theory 1.0):
+        // cap 256 -> 0.827 (truncation bias), cap 131072 -> 1.0012 (exact).
+        const uint kMaxMediumWalk = 131072u;
         uint surfaceBounces = 0u;
         uint totalIters = 0u;
         const uint maxIters = pushConst.maxDepth + kMaxMediumWalk;
@@ -97,7 +110,7 @@ void pathTracingRaygen()
             // skip nearby interfaces. Only the primary camera ray retains its historical near guard.
             ray.TMin = totalIters == 0u ? kRayEpsilon : 0.0;
             if (wasInMedium) {
-                payload.mediumFreeDist = mediumSampleFreeFlight(payload.mediumSigmaT, payload.mediumAlbedo, payload.seed);
+                payload.mediumFreeDist = mediumSampleFreeFlight(payload.mediumSigmaT, payload.mediumAlbedo, payload.throughput, payload.seed);
                 ray.TMax = payload.mediumFreeDist;
             } else {
                 ray.TMax = kInf;
@@ -120,7 +133,8 @@ void pathTracingRaygen()
         // NaN/Inf guard only: a single degenerate path must never contaminate the
         // accumulation. Hyperion is the unbiased reference — no firefly clamp.
         float3 sampleRadiance = max(payload.radiance * camera.exposure, 0.0.xxx);
-        if (!all(isfinite(sampleRadiance)) || any(isnan(sampleRadiance))) {
+        const bool sampleFinite = all(isfinite(sampleRadiance)) && !any(isnan(sampleRadiance));
+        if (!sampleFinite) {
             sampleRadiance = 0.0.xxx;
         }
         // Distance haze: the medium between the camera and the surface the ray
@@ -141,6 +155,11 @@ void pathTracingRaygen()
         }
 
         totalRadiance += sampleRadiance;
+        if (payload.aovEnabled != 0u && sampleFinite) {
+            // Fold this sample's exposed AOV buckets into the per-pixel accumulator. The sum of
+            // the buckets equals the exposed beauty (haze is a camera-path composite, not split).
+            aovAddScaled(totalAov, payload.aov, camera.exposure);
+        }
     }
 
     // Per-dispatch radiance only. Harmonia's AccumulationPass is the ONE history
@@ -148,4 +167,19 @@ void pathTracingRaygen()
     // Exposure was applied above; captures do not use firefly clamps.
     const float3 currentSample = totalRadiance / float(spp);
     hdrTarget[launchID] = float4(currentSample, 1.0);
+
+    if (aovOn) {
+        // Accumulate this dispatch's exposed AOV buckets into the per-pixel sum across the
+        // capture's accumulation frames. float4 matches the std430 structured-buffer stride;
+        // readAovBuckets repacks .xyz to the tightly-packed 12-byte form the EXR writer wants.
+        const uint aovBase = pixelKey * 8u;
+        aovBuckets[aovBase + 0u] += float4(totalAov.diffuseDirect / float(spp), 0.0);
+        aovBuckets[aovBase + 1u] += float4(totalAov.diffuseIndirect / float(spp), 0.0);
+        aovBuckets[aovBase + 2u] += float4(totalAov.glossyDirect / float(spp), 0.0);
+        aovBuckets[aovBase + 3u] += float4(totalAov.glossyIndirect / float(spp), 0.0);
+        aovBuckets[aovBase + 4u] += float4(totalAov.transmissionDirect / float(spp), 0.0);
+        aovBuckets[aovBase + 5u] += float4(totalAov.transmissionIndirect / float(spp), 0.0);
+        aovBuckets[aovBase + 6u] += float4(totalAov.environment / float(spp), 0.0);
+        aovBuckets[aovBase + 7u] += float4(totalAov.emit / float(spp), 0.0);
+    }
 }

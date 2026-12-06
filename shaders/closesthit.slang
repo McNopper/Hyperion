@@ -56,7 +56,7 @@ void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
 {
     float3 outwardN = hit.geoNormal;
 
-    mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT,
+    mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT, payload.mediumAlbedo,
                                 mediumIsPureAbsorber(payload.mediumAlbedo), RayTCurrent());
 
     float3 outOrigin, outDir;
@@ -73,6 +73,31 @@ void shadeMediumBoundary(inout RayPayload payload, HitInfo hit)
         // directly-hit emitter is not wrongly suppressed (both consumed stale state before).
         payload.specularBounce = true;
         payload.lastBsdfPdf = 1.0e30;
+        payload.walkExitTail = true;
+        // Cycles parity (kernel/integrator/subsurface.h subsurface_shader_data_setup): the
+        // walk's exit point is a WHITE-DIFFUSE vertex (weight 1 - the medium's color rides
+        // the walk's throughput). Analytic lights are NEE-only and unreachable by rays, so
+        // they must be collected HERE; env/emissive-triangle light stays on the unpaired
+        // continuation above to remain single-counted.
+        if (pushConst.analyticLightCount > 0u && isOpenPbrBulkSss(materials[instances[hit.instanceIndex].materialIndex])) {
+            SurfaceHit exitSurf;
+            exitSurf.position  = hit.position;
+            exitSurf.shadowPos = hit.position;
+            exitSurf.normal    = outwardN;
+            exitSurf.geoNormal = outwardN;
+            exitSurf.backface  = false;
+            exitSurf.T = float3(1.0, 0.0, 0.0);
+            exitSurf.B = float3(0.0, 1.0, 0.0);
+            exitSurf.coatN = outwardN;
+            exitSurf.coatT = exitSurf.T;
+            exitSurf.coatB = exitSurf.B;
+            exitSurf.mat = materials[instances[hit.instanceIndex].materialIndex];
+            exitSurf.wo = -normalize(WorldRayDirection());
+            exitSurf.matte = false;
+            HyperionTracer exitTracer;
+            payload.radiance += payload.throughput * evalAnalyticLightNEE(
+                exitTracer, exitSurf, lights, pushConst.analyticLightCount, payload.seed, true);
+        }
     }
     if (pushConst.smsPartitionResolution != 0u) {
         SmsPathState path=smsPayloadPath(payload);
@@ -186,6 +211,12 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     state.captureTarget  = 0u;
     state.disableRR      = 0u; // Hyperion always applies RR (ground truth)
     state.rec.flags      = 0u;
+    // Light-path AOV: carry the accumulated buckets + the depth-0 lobe identity across bounces
+    // exactly like `radiance`. integrateSurface sets aovComponent at depth 0; deeper bounces read
+    // the carried value so every continuation contribution lands in aovComponent_*_indirect.
+    state.aov            = payload.aov;
+    state.aovComponent   = payload.aovComponent;
+    state.aovEnabled     = payload.aovEnabled;
 
     HyperionTracer tracer;
     integrateSurface(tracer, surf,
@@ -210,6 +241,7 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     payload.specularBounce = state.specularBounce;
     payload.passedThrough  = state.passedThrough;
     payload.lastBsdfPdf    = state.lastBsdfPdf;
+    payload.walkExitTail   = false;
     payload.origin         = state.nextOrigin;
     payload.direction      = state.nextDirection;
     payload.insideMedium   = state.insideMedium;
@@ -217,6 +249,9 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     payload.mediumAlbedo   = state.mediumAlbedo;
     payload.mediumG        = state.mediumG;
     payload.mediumEta      = state.mediumEta;
+    payload.aov            = state.aov;
+    payload.aovComponent   = state.aovComponent;
+    payload.aovEnabled     = state.aovEnabled;
 }
 
 // A hit while insideMedium that is NOT the medium's owner (e.g. a bubble inside water) is a
@@ -226,7 +261,7 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
 // restored (the production nested volume stack is a separate, unimplemented step).
 void shadeNonOwnerInsideMedium(inout RayPayload payload, HitInfo hit)
 {
-    mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT,
+    mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT, payload.mediumAlbedo,
                                 mediumIsPureAbsorber(payload.mediumAlbedo), RayTCurrent());
     const uint   savedOwner  = payload.mediumOwner;
     const float3 savedSigmaT = payload.mediumSigmaT;

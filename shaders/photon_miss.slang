@@ -22,7 +22,7 @@ void main(inout RayPayload payload)
     PhotonRecord record;
     record.position = scatterPos;
     record.photonIndex = payload.photonIndex;
-    record.flux = payload.throughput * mediumFreeFlightWeight(payload.mediumSigmaT, payload.mediumFreeDist);
+    record.flux = payload.throughput * mediumFreeFlightWeight(payload.mediumSigmaT, payload.mediumAlbedo, payload.throughput, payload.mediumFreeDist);
     record.eventIndex = payload.photonEventIndex++;
     record.incidentDirection = normalize(WorldRayDirection());
     record.emittedCount = pushConst.photonEmissionCount;

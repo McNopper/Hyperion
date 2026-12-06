@@ -3,6 +3,9 @@ import sms_types;
 import photon_types;
 __exported import gpu_types;
 __exported import medium_state;
+// Light-path AOV split (AovBuckets + aovAccum*): a low-level shared type so RayPayload and
+// the shared estimator's PathState carry the SAME struct. Re-exported for raygen/closesthit/miss.
+__exported import aov_types;
 
 /// Hyperion-specific per-instance GPU layout (std430, 32 bytes).
 struct GpuInstance { uint meshIndex, materialIndex, vertexOffset, indexOffset, geometryKind; float sphereRadius; uint flags; uint _pad; };
@@ -56,7 +59,7 @@ struct PushConstants {
     float hazeDensity;           ///< [haze] extinction per metre at height zero; 0 = no haze
     float hazeHeight;            ///< [haze] metres at which the extinction has fallen to 1/e
     float glareStrength;         ///< shared C++ prefix; consumed by the host tone mapper
-    uint  _padShared;
+    uint  aovEnabled;            ///< shared C++ prefix: 1 = accumulate the light-path AOV buckets
     PhotonRecord* photonRecords;
     PhotonStatus* photonStatus;
     uint  photonEmissionCount;   ///< fixed emitted paths per iteration; zero disables photons
@@ -95,6 +98,11 @@ struct RayPayload {
     // null interaction, exactly like a medium free-flight segment.
     bool   passedThrough : read(caller, closesthit)       : write(caller, closesthit);
     float  lastBsdfPdf   : read(caller, closesthit, miss) : write(caller, closesthit);
+    // Walk-exit continuation tail: the medium walk's exit point already collected analytic
+    // light at its white-diffuse exit vertex (evalAnalyticLightNEE whiteDiffuseOverride),
+    // so this continuation must NOT also collect analytic rect-light hits in the miss
+    // shader (that would double-deliver the same direct light). Reset at the next surface.
+    bool   walkExitTail  : read(caller, closesthit, miss) : write(caller, closesthit);
     // Step 3 (bulk subsurface random walk): when true, the NEXT TraceRay call is a segment
     // of a volumetric random walk rather than an ordinary bounce — raygen caps its TMax to
     // a freshly-sampled free-flight distance, a miss is a scattering event (miss.slang), and
@@ -127,6 +135,11 @@ struct RayPayload {
     bool   photonProbeInvalid : read(caller, closesthit) : write(caller, closesthit);
     bool   photonProbeBoundaryCheck : read(closesthit) : write(caller);
     MediumStack photonProbeStack : read(caller, closesthit) : write(caller, closesthit);
+    // Light-path AOV decomposition (see LIGHT_PATH_AOV_DESIGN.md). Accumulates across bounces
+    // exactly like `radiance` (sum of buckets == radiance); parallel, never affects the estimate.
+    AovBuckets aov          : read(caller, closesthit, miss) : write(caller, closesthit, miss);
+    uint       aovComponent : read(caller, closesthit, miss) : write(caller, closesthit, miss);
+    uint       aovEnabled   : read(caller, closesthit, miss) : write(caller, closesthit, miss);
 };
 
 /// Shadow-ray payload. `transmittance` is the running ∏(1-α) accumulated by the
@@ -163,6 +176,12 @@ struct SphereIntersectionAttributes {
 [[vk::binding(3, 0)]] RWTexture2D<float4> swapchainOutput;
 [[vk::binding(4, 0)]] RWTexture2D<float4> gNormal;  ///< G-buffer: world-space normal (xyz), w=0
 [[vk::binding(5, 0)]] RWTexture2D<float>  gDepth;   ///< G-buffer: ray hit distance (kInf = sky)
+/// Light-path AOV buckets (LIGHT_PATH_AOV_DESIGN.md): 8 float4 per pixel (RGB in .xyz), indexed
+/// (pixel*8 + bucket), 0..7 = diffuseDirect, diffuseIndirect, glossyDirect, glossyIndirect,
+/// transmissionDirect, transmissionIndirect, environment, emit. float4 matches the std430
+/// structured-buffer stride (float3 would be 16-byte-aligned and misalign the host readback).
+/// Written by raygen when aovEnabled; the sum of the eight equals `hdrTarget` (conservation).
+[[vk::binding(6, 0)]] RWStructuredBuffer<float4> aovBuckets;
 
 [[vk::binding(0, 1)]] StructuredBuffer<GpuInstance>  instances;
 [[vk::binding(1, 1)]] StructuredBuffer<GpuMaterial>  materials;

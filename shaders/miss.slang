@@ -3,6 +3,7 @@ import math;
 import medium_walk;
 import env;
 import sms_work;
+import path_integrator;
 
 [shader("miss")]
 void backgroundMiss(inout RayPayload payload)
@@ -59,6 +60,29 @@ void backgroundMiss(inout RayPayload payload)
         payload.primaryT = kInf;
     }
 
+    // MIS-paired analytic rect lights: a continuation ray that missed all geometry may still
+    // hit an extended analytic light (balanced against the previous vertex's NEE area sample
+    // inside evalAnalyticRectLightHits). The panel occludes the environment behind it.
+    // A walk-exit tail is exempt: its exit vertex already collected analytic light at full
+    // weight (white-diffuse exit vertex), so a hit here would double-deliver.
+    bool hitRectLight = false;
+    float3 rectContrib = 0.0.xxx;
+    if (!payload.walkExitTail) {
+        rectContrib = evalAnalyticRectLightHits(
+            WorldRayOrigin(), WorldRayDirection(), payload.lastBsdfPdf, payload.specularBounce,
+            lights, pushConst.analyticLightCount, hitRectLight);
+    }
+    if (hitRectLight) {
+        const float3 lcontrib = payload.throughput * rectContrib;
+        payload.radiance += lcontrib;
+        if (payload.aovEnabled != 0u) {
+            if (payload.depth == 0u) { aovAccumDirect(payload.aov, payload.aovComponent, lcontrib); }
+            else                     { aovAccumIndirect(payload.aov, payload.aovComponent, lcontrib); }
+        }
+        payload.terminated = true;
+        return;
+    }
+
     float3 Le = evalEnvironment(WorldRayDirection(), pushConst.envLuminanceScale);
 
     // MIS balance heuristic: weight BSDF path against competing env NEE from the previous surface.
@@ -74,6 +98,14 @@ void backgroundMiss(inout RayPayload payload)
         }
     }
 
-    payload.radiance += payload.throughput * Le * misW;
+    const float3 contrib = payload.throughput * Le * misW;
+    payload.radiance += contrib;
+    if (payload.aovEnabled != 0u) {
+        // A camera ray reaching the HDRI directly is `environment`. A continuation's env tail
+        // (depth >= 1) is the return of the BSDF continuation, so it folds into the first hit's
+        // component: aovComponent_*_indirect (the lobe identity carried from depth 0).
+        if (payload.depth == 0u) { payload.aov.environment += contrib; }
+        else                     { aovAccumIndirect(payload.aov, payload.aovComponent, contrib); }
+    }
     payload.terminated = true;
 }

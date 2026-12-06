@@ -10,7 +10,7 @@ import hit_geometry;
 void shadePhotonMediumBoundary(inout RayPayload payload, HitInfo hit)
 {
     float3 outwardN = hit.geoNormal;
-    mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT,
+    mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT, payload.mediumAlbedo,
         mediumIsPureAbsorber(payload.mediumAlbedo), RayTCurrent());
     float3 outOrigin, outDir;
     bool exited = mediumResolveExit(payload.throughput, payload.seed, payload.mediumEta,

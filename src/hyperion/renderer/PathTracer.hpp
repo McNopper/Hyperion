@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <vector>
 
 #include "harmonia/DeviceContext.hpp"
 #include "harmonia/GpuTypes.hpp"
@@ -83,6 +84,9 @@ class PathTracer {
         bool smsEnabled = true;
         /// Default-off experimental volume suffix; local SMS and photons-off are mandatory.
         bool smsVolumeEnabled = false;
+        /// Light-path AOV (LIGHT_PATH_AOV_DESIGN.md): decompose each path's radiance into the
+        /// Cycles-compatible buckets alongside the beauty; read back into the AOV EXR on capture.
+        bool aovEnabled = false;
         float envLuminance = 1.0f;
         sm::quaternion environmentRotation{0.0F, 0.0F, 0.0F, 1.0F}; ///< map-local direction to world
         harmonia::utils::OutputColorSpace outputColorSpace = harmonia::utils::OutputColorSpace::eHDR10;
@@ -142,6 +146,11 @@ class PathTracer {
     [[nodiscard]] std::expected<bool, VkResult> frameReady() const noexcept;
     [[nodiscard]] VkResult recordContinuation(VkCommandBuffer cmd) noexcept;
 
+    /// Read the light-path AOV buckets into @p out (w*h*8*3 floats, row-major pixel*8 + bucket,
+    /// RGB per bucket; bucket order diffuseDirect..emit). Valid only after a waited frame; feeds
+    /// the multilayer-EXR AOV capture (LIGHT_PATH_AOV_DESIGN.md).
+    void readAovBuckets(std::vector<float>& out) const;
+
   private:
     void writeFrameDescriptors(VkCommandBuffer cmd,
                                const hyperion::Scene& scene,
@@ -180,6 +189,7 @@ class PathTracer {
     harmonia::core::Buffer m_photonRecords{};
     harmonia::core::Buffer m_photonStatus{};
     harmonia::core::Buffer m_photonPaths{};
+    harmonia::core::Buffer m_aovBuffer{}; ///< light-path AOV buckets (w*h*8*3 floats, GPU_TO_CPU)
     harmonia::core::UniquePipeline m_photonSortPipeline{};
     harmonia::core::UniquePipeline m_photonControlPipeline{};
     harmonia::renderer::Pipeline m_photonLightPipeline{};

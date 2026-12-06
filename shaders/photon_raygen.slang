@@ -285,7 +285,7 @@ void traceScenePhotons(bool resume)
         // Source and continuation origins already carry their single numerical offset.
         ray.TMin = 0.0;
         if (wasInMedium) {
-            payload.mediumFreeDist = mediumSampleFreeFlight(payload.mediumSigmaT, payload.mediumAlbedo, payload.seed);
+            payload.mediumFreeDist = mediumSampleFreeFlight(payload.mediumSigmaT, payload.mediumAlbedo, payload.throughput, payload.seed);
             ray.TMax = payload.mediumFreeDist;
         } else {
             ray.TMax = kInf;

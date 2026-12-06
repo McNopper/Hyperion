@@ -98,7 +98,7 @@ void pathTracingRaygen()
             // retains its near guard; a second TMin advance would skip nearby interfaces.
             ray.TMin = totalIters == 0u ? kRayEpsilon : 0.0;
             if (wasInMedium) {
-                payload.mediumFreeDist = mediumSampleFreeFlight(payload.mediumSigmaT, payload.mediumAlbedo, payload.seed);
+                payload.mediumFreeDist = mediumSampleFreeFlight(payload.mediumSigmaT, payload.mediumAlbedo, payload.throughput, payload.seed);
                 ray.TMax = payload.mediumFreeDist;
             } else {
                 ray.TMax = kInf;

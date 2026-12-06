@@ -64,6 +64,7 @@ class Application final : public harmonia::app::App,
     }
     [[nodiscard]] VkImageView gNormalView() const noexcept override { return m_gNormal.view(); }
     [[nodiscard]] VkImageView gDepthView() const noexcept override { return m_gDepth.view(); }
+    void aovBuckets(std::vector<float>& out) const noexcept override { m_pathTracer.readAovBuckets(out); }
     [[nodiscard]] const char* name() const noexcept override { return "Hyperion hyperion::PathTracer"; }
     [[nodiscard]] harmonia::app::IFrameCompletion* frameCompletion() noexcept override { return this; }
     [[nodiscard]] std::expected<bool, VkResult> ready() noexcept override { return m_pathTracer.frameReady(); }
