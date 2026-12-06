@@ -246,8 +246,8 @@ cannot sample the light.
 At a surface hit, `shaders/closesthit.slang` rebuilds the hit (position, raw geometric normal
 from the winding, shading normal, tangent, UV), applies the OpenPBR texture maps and calls
 Harmonia's `integrateSurface` in `Harmonia/shaders/path_integrator.slang`, the surface
-estimator that Theia uses as well. The texture maps (`map_base_color`, `map_normal`, `map_orm`
-with roughness in G and metalness in B, `map_emission_color`, `map_opacity`) are read through a
+estimator that Theia uses as well. The texture maps (`map_base_color`, `map_geometry_normal`, `map_orm`
+with roughness in G and metalness in B, `map_emission_color`, `map_geometry_opacity`) are read through a
 bindless array of combined image samplers (set 1, binding 4, up to 1024 entries). The
 estimator traces its shadow rays through the `ITracer` interface; Hyperion's implementation in
 the same shader traces them with `TraceRay` against the shadow hit groups. In order, the
@@ -310,7 +310,7 @@ convergence and equal-time acceptance are unresolved.
 
 ### Opacity and cut-outs
 
-OpenPBR opacity α (`geometry_opacity`, multiplied by the `map_opacity` texture when present) is
+OpenPBR opacity α (`geometry_opacity`, multiplied by the `map_geometry_opacity` texture when present) is
 resolved in two ways:
 
 - Camera and indirect rays pass through with probability 1 − α. This is a null interaction: the
