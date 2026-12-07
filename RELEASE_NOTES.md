@@ -1,4 +1,4 @@
-# Hyperion v1.1.0-pre-alpha (2026-12-06) — prerelease
+# Hyperion v1.1.0-pre-alpha (2026-12-07) — prerelease
 
 Consumes **Harmonia v1.1.0-pre-alpha + Aether v1.1.0-pre-alpha**: a material is OpenPBR Surface
 1.1.2 exactly, and OpenPBR's lengths are converted when the scene is loaded. It is a prerelease:
