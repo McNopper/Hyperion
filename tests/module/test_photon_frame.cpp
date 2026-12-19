@@ -702,4 +702,19 @@ TEST_F(UnsupportedPhotonFrameFixture, RangeSkyTexturedSphereAndCoatedSourcesFail
     const auto rejected = render(true, 0U, VK_ERROR_FEATURE_NOT_PRESENT);
     EXPECT_TRUE(rejected.empty());
 }
+
+// Volume-photon acceptance (Hyperion/PLAN.md "What follows next" item 2; the acceptance
+// list of Harmonia/PLAN.md §4): a photon-record overflow is a HARD frame failure - no
+// silent truncation, no clamp, no exception ("Overflow remains a hard frame failure",
+// PathTracer::Config::photonCapacity). The record domain counts scatter EVENTS, not
+// paths: on the scattering-volume fixture the emitted paths deposit many events each, so
+// a record domain equal to the path count is guaranteed to overflow - and the frame must
+// fail closed through completion, the same shape as the multiple-containing-media
+// rejection. (create() enforces count <= capacity and a power-of-two capacity, so the
+// overflow can only come from event records - exactly the contract under test.)
+TEST_F(InteriorPhotonFrameFixture, PhotonRecordOverflowFailsTheFrameClosed) {
+    EXPECT_EQ(scene.unsupportedPhotonSourceCount(), 0U);
+    const auto rejected = render(true, 0U, VK_SUCCESS, true, 1024U, 1024U, 0.05F, true);
+    EXPECT_TRUE(rejected.empty()) << "an overflowing photon record domain must fail the frame, never truncate it";
+}
 } // namespace

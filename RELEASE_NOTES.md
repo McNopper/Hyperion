@@ -1,3 +1,35 @@
+# Hyperion v1.2.0-pre-alpha (2026-12-18) — prerelease
+
+Consumes the shared OpenPBR BSDF fix set of **Harmonia v1.2.0-pre-alpha** (the Aether pin stays
+at v1.1.0-pre-alpha; the pins move in the release commit). It is a prerelease: the recorded
+parity gaps (the concave nook, the jar) are measured, not claimed fixed.
+
+## Changes
+
+- Coated thin-wall directional energy is conservative and the smooth absorbing sheet uses exact
+  two-interface transport, both in shared Harmonia: the thin-glass transmission follows the
+  reference Kulla-Conty transmission-alpha remap with its 1/E energy scale, the thin-sheet
+  ladder tints only the initial reflection, the reflection-side Kulla-Conty darkening keys on
+  the closure color, the GGX directional albedo takes its exact smooth-mirror limit, and the
+  coat's base attenuation (1-Ecoat) is modelled by the evaluated coat lobe itself.
+- The ordinary-PT SMS-off queue allocates one 256-byte dummy record instead of 256 bytes per
+  pixel: at native top-down this removes a 1,194,393,600-byte allocation and the raw EXR is
+  bit-identical (0 differing components).
+- The README gallery is regenerated with the corrected renderer: 30 of 30 scenes at 1280x720
+  with 64 samples per pixel.
+
+## Verification
+
+- Test suites: 104 of 104 pass.
+- Harmonia's shared-BSDF suite: 171 of 171 pass (one opt-in DN3M4 skip).
+- Two independent no-hacks audits of the full working tree find no hacks; the architecture
+  gate (all four repositories) and the dead-code gates are clean.
+- The Adobe Eclair case-13 coated row matches the Cycles f93 parity target to 0.1%, measured
+  with the goniometric probe (the Adobe convention itself sits 7.44% off that target there).
+- Gallery: 30 of 30 regenerated at 1280x720/64spp.
+
+---
+
 # Hyperion v1.1.0-pre-alpha (2026-12-07) — prerelease
 
 Consumes **Harmonia v1.1.0-pre-alpha + Aether v1.1.0-pre-alpha**: a material is OpenPBR Surface
