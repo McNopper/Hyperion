@@ -1,3 +1,41 @@
+# Hyperion v1.2.1-pre-alpha (2026-12-19) — prerelease
+
+Consumes **Harmonia v1.2.1-pre-alpha + Aether v1.2.1-pre-alpha**. It fixes the reported
+rendering regressions; it is a prerelease: the recorded parity gaps (the concave nook, the
+jar) are measured, not claimed fixed.
+
+## Changes
+
+- The shared presence gate rolls once per (surface point, sample) — `rng.slang::presenceRoll`
+  in Harmonia v1.2.1-pre-alpha — so one cutout decision applies to the camera and every traced
+  ray (a cutout casts a cutout shadow). The estimator stays unbiased (the roll varies per
+  sample); the noise pattern changes at equal signal.
+- The dragon-class asset migration lands in Aether v1.2.1-pre-alpha (`dragon_teapot`
+  `transmission_depth` 0.35 → 35.0 cm, `openpbr_advanced` 0.60/0.40 → 60.0/40.0 cm): the
+  black dragon renders emerald again (green-excess +41.2 against the broken −11.7).
+- The 30-scene gallery and the four Shader Playground views are regenerated, sequentially, on
+  the fixed renderer and the source-faithful four-view data.
+
+## Verification
+
+- Test suites: 104 of 104 pass (measured earlier in this release cycle with the shared
+  presence-gate change; the later compile-time size-contract addition in `gpu_types.slang` is
+  layout-pinning only and is covered by Harmonia's 448/448 on the same shared shader source).
+  The slow SMS/photon fixture families are on-demand only per the owner's test policy
+  (2026-12-19) and are not executed for releases.
+- The Theia-side playground glitch class ("objects partly not visible": the veil, the mug
+  showing pencils through it) is fixed at its root — a duplicated `GpuMaterial` struct in
+  Theia's task shader lagged the shared definition (20 vs 25 fields), so its material reads
+  mis-strided and the transparent routing read garbage. Hyperion (no task shader) was
+  unaffected; the shared `gpu_types.slang` now carries compile-time size checks pinned to the
+  CPU `static_assert` values.
+- The four-view data provenance is audited against the Adobe `.mtlx` authoring: the package is
+  source-faithful in OpenPBR's units and unchanged; an audit sweep that "fixed" 12 of its
+  materials against a wrong default-value hypothesis was disproven by the source and reverted.
+- Same-data parity with Theia is measured and recorded (scissors/mug raw 17.4 / blurred 14.2
+  mean|Δ| against a 1.8 / 1.3 Theia repeat-run noise floor; the residual is Theia's
+  known-limitation veil/softness class, out of regression scope).
+
 # Hyperion v1.2.0-pre-alpha (2026-12-18) — prerelease
 
 Consumes the shared OpenPBR BSDF fix set of **Harmonia v1.2.0-pre-alpha** (the Aether pin stays

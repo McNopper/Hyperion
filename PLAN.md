@@ -8,25 +8,31 @@ and the release history. How the renderer works and how it is used is in [README
 
 ## Status
 
-Hyperion's published release is v1.1.0-pre-alpha (2026-12-07), which pins Harmonia and Aether
-v1.1.0-pre-alpha. The `v1.0.0-pre-alpha` tags remain as the earlier backup and are not moved. Exact
-textured/coated-glass to bulk-volume caustic sampling remains open. The opt-in photon implementation is consolidated on
+Hyperion's published release is v1.2.0-pre-alpha (2026-12-18), which consumes the shared BSDF
+fix chain of Harmonia v1.2.0-pre-alpha; v1.2.1-pre-alpha (2026-12-19) is being cut with the
+reported regression fixes (see the release notes). The `v1.0.0-pre-alpha` tags remain as the
+earlier backup and are not moved. Exact textured/coated-glass to bulk-volume caustic sampling
+remains open. The opt-in photon implementation is consolidated on
 Hyperion main, but remains experimental and off by default because it has not met adoption criteria.
 Detached baseline/debug worktrees have been removed after archiving their evidence; the paused
 textured-NEE stash in Harmonia is unchanged.
 
 The 15-scene Theia/Hyperion manifest passes 14 of 15 with unchanged limits: `shaderball_transmission`
 fails Rel-MSE with 286.19 against 250, the variance of the sun seen through rough glass, recorded and
-not waived. Both 30-scene README galleries are regenerated for v1.1.0-pre-alpha, with the four Shader
-Playground views and the two Bistro scenes (exterior and wine cellar) added. The release is a prerelease: the remaining coat-furnace,
-Adobe case-13 and official-scene alignment limits are not waived by those results.
+not waived. Both 30-scene README galleries and the four Shader Playground views are regenerated for
+v1.2.1-pre-alpha, on the fixed renderer and the source-faithful four-view data (rendered
+sequentially). The release is a prerelease: the remaining official-scene alignment limits are not
+waived by those results.
 
-The uncommitted combined candidate also corrects coated thin-wall directional energy and exact smooth
-absorbing-sheet transport in shared Harmonia. Hyperion's ordinary-PT SMS-off queue now uses zero
-capacity and one 256-byte dummy record instead of allocating 256 bytes per pixel. At native top-down
-this removes a 1,194,393,600-byte allocation, clears the previous 96% heap warning and leaves the raw
-EXR bit-identical (`0` differing components). Full-suite and fresh all-view validation belong to this
-candidate before retention; no official-image agreement is inferred from the memory optimization.
+The v1.2.1-pre-alpha regression content: the shared presence gate rolls once per (surface point,
+sample) (`rng.slang::presenceRoll`) so one cutout decision applies to the camera and every traced
+ray; the four-view scene package needed no data migration (its length values are verbatim the Adobe
+`.mtlx` authoring; only `dragon_teapot` and `openpbr_advanced` carried old metre-contract
+`transmission_depth` values, now migrated); and the Theia-side playground glitches — the "objects
+partly not visible" veil class — are fixed at their root (a duplicated `GpuMaterial` struct in
+Theia's task shader lagged the shared definition by 5 fields, mis-striding every material read and
+routing nearly the whole scene into the depth-write-off transparent pass). No official-image
+agreement is inferred from any of it.
 
 ## Known limitations
 
@@ -157,6 +163,7 @@ before v0.6.19 are recorded only in the git history.
 
 | Version | Date | Content |
 |---------|------|---------|
+| v1.2.1-pre-alpha | 2026-12-19 | Consumes Harmonia v1.2.1-pre-alpha (the shared presence-gate roll: one cutout decision per surface point and sample for the camera and every traced ray) and Aether v1.2.1-pre-alpha (the dragon-class length migration, `dragon_teapot` 0.35 → 35.0 cm: the black dragon is emerald again). Both galleries and the four Shader Playground views regenerated on the fixed renderer and the source-faithful four-view data (rendered sequentially); same-data Theia parity recorded against the noise floor. 104/104 tests |
 | v1.2.0-pre-alpha | 2026-12-18 | Consumes Harmonia v1.2.0-pre-alpha: the shared BSDF fix set (the Kulla-Conty thin-glass transmission-alpha remap and 1/E energy scale, the initial-reflection-only ladder tint, the closure-color Kulla-Conty key, the limit-corrected directional albedo, the evaluated-lobe coat estimate) makes the coated thin-wall energy gate green and matches the Cycles f93 parity target to 0.1% on the Eclair case-13 row; the ordinary-PT SMS-off queue drops its per-pixel allocation (1,194,393,600 bytes at native top-down, raw EXR bit-identical); the 30-scene README gallery is regenerated |
 | v1.1.0-pre-alpha | 2026-12-07 | Consumes Harmonia and Aether v1.1.0-pre-alpha: OpenPBR's lengths are converted at load, every emitter a light source; gallery regenerated with the Shader Playground views and the two Bistro scenes. 103/103 tests; parity 14/15 (`shaderball_transmission` known); validation gate 60/60 |
 | v1.0.0-pre-alpha | 2026-11-28 | Pre-alpha snapshot and GitHub backup; shared Harmonia medium-exit radiance transport is consumed by the ray-tracing adapter and the README gallery is regenerated. The OpenPBR conformance mirror covers fractional transmission and verifies with the real ray tracer that emission adds to the coexisting BSDF and that an opacity pass-through emits nothing. Motion blur in sequence captures through Harmonia's `--shutter` and `--time-samples`: the accumulation is kept across the time samples of an output frame. Distance haze of a scene with a `[haze]` section: the ray-generation shader composites each sample through the shared `haze.slang` and the ray payload carries the distance to the primary surface. At 1024 samples per pixel on `haze`, the transmittance read back from five cubes matches the formula within 0.006. The lens glare of Harmonia (`--glare`) is in the PNG of a capture and leaves the EXR untouched, which is exact in Hyperion because a capture repeats exactly. An anisotropic material without a tangent map stretches its highlight along the texture coordinates (Harmonia's shared `surface.slang`); the gallery screenshots of `openpbr_specular` and `openpbr_metals` are rendered with the new frame |
