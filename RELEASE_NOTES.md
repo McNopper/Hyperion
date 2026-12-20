@@ -1,3 +1,28 @@
+# Hyperion v1.2.2-pre-alpha (2026-12-20) — prerelease
+
+Patch release (fixes only). Consumes **Harmonia v1.2.2-pre-alpha** (the Cycles light-pass
+routing for AOV light-source hits) and **Aether v1.2.2-pre-alpha**.
+
+## Changes
+
+- The light-path AOV's light-hit routing follows the shared Cycles rule (`miss.slang` routes
+  rect-light and environment continuation hits through `aovAccumLightHit` — one shared rule,
+  no private classification copy).
+- The 2026-12-20 reference-comparison resolutions are recorded in `PLAN.md`: the nook
+  "deficit" was reference content (flag-hidden elements + UDIM mapping) plus the AOV
+  instrument defect — on the flag-derived, UDIM-faithful comparison the nook reads
+  0.9887 ± 0.0135 (256 spp) / 0.9894 ± 0.0102 (1024 spp); and the jar's measured state
+  (median 0.724 ± 0.014, carrier = the thin-wall transmission lobe in the narrow-α regime,
+  divergences D-A..D-D recorded in the external record §34).
+- `tools/check_arch.py` vendored at 1.5.2 (the architecture gate re-run clean).
+
+## Verification
+
+- Harmonia suite 448/448 (fresh builds); Hyperion fast remainder 66/66 (`ctest -E
+  "Sms|Photon"`). The slow SMS/photon fixture families are not executed for releases (owner
+  policy 2026-12-19); see the v1.2.1 erratum for the stale-shader caveat that applies to
+  that release's numbers.
+
 # Hyperion v1.2.1-pre-alpha (2026-12-19) — prerelease
 
 Consumes **Harmonia v1.2.1-pre-alpha + Aether v1.2.1-pre-alpha**. It fixes the reported
