@@ -86,3 +86,6 @@ shaders/math_export_test.slang
 # Local scratch render dirs (never commit)
 parity_check/
 sheen_check/
+
+# GPU fault-diagnostics dumps (FaultDiagnostics writes these to the CWD on a device fault)
+device_fault_*.bin
