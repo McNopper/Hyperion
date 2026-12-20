@@ -18,11 +18,12 @@ jar) are measured, not claimed fixed.
 
 ## Verification
 
-- Test suites: 104 of 104 pass (measured earlier in this release cycle with the shared
-  presence-gate change; the later compile-time size-contract addition in `gpu_types.slang` is
-  layout-pinning only and is covered by Harmonia's 448/448 on the same shared shader source).
-  The slow SMS/photon fixture families are on-demand only per the owner's test policy
-  (2026-12-19) and are not executed for releases.
+- Test suites: 104 of 104 pass. Erratum (2026-12-20): the release-time run used shader
+  binaries that predated the shared presence-gate change (stale `.spv`; dependency tracking
+  does not rebuild on shared-module edits), so the "with the shared presence-gate change"
+  attribution was wrong; the fresh-build fast remainder re-verified on 2026-12-20 passes 66/66
+  (`ctest -E "Sms|Photon"`), and the slow SMS/photon fixture families are on-demand only per
+  the owner's test policy (2026-12-19).
 - The Theia-side playground glitch class ("objects partly not visible": the veil, the mug
   showing pencils through it) is fixed at its root — a duplicated `GpuMaterial` struct in
   Theia's task shader lagged the shared definition (20 vs 25 fields), so its material reads

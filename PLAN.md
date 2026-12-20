@@ -92,6 +92,29 @@ first bounce; the 9c BSDF probe (2026-12-18) EXONERATES f_adjacent: evalBSDF vs 
 control) rather than lowering it by eye. The AOV reuses the diffuse/glossy lobe identity that NRD
 needs, so it also feeds the Theia/RTXPT + NRD GPU-validation work.
 
+**Resolved 2026-12-20 (the nook is not a transport defect).** A Cycles Object Index pass of the
+pinned blend shows the nook box is dominated by a glass of orange juice (`glass_geo_smoothed`,
+OJglass, 794 of ~1050 px) that the Hyperion scene does not contain: the pinned reference was
+exported from the source stage before the adapter's hide rule (331 objects rendered vs the 289
+author-visible meshes in the TOML) and `adapt_and_render.py` maps every USD material to its
+first UDIM tile (the dresser frame renders with the drawers' textures). The AOV instrument also
+misrouted every BSDF-continuation light hit to `indirect`; it now follows Cycles' light-pass
+rule (`kernel/film/light_passes.h`: `bounce == 1` at a light hit is `*_direct`; transparent
+bounces do not increment the counter) in the shared `aov_types.slang`, used by Hyperion's miss
+shader and Theia's AOV pass alike. On the object-matched, UDIM-matched pair the nook reads
+**0.9887 ± 0.0135 at 256 spp and 0.9894 ± 0.0102 at 1024 spp** (center 1.0005 ± 0.0035; noise
+floors 1.91%/0.03% Hyperion, 1.22%/2.79% Cycles). Open for the thread: re-pin the reference
+(`meetmat_aov_export_faithful.py` applies the hide set and per-object UDIM materials and
+refuses to overwrite pinned files — the owner's call); the residual −6.6% indirect (mostly
+`towel_005` at 0.947, start with the fuzz lobe); the jar with the corrected AOV; and
+reference-side object gaps (paintBrushes 1.855x, cardboardSeat1 1.446x, pacifierRubber 1.152x).
+Detail: external `AOV_NOOK_LOCALIZATION_20261218.md` section 31. **Visibility contract (owner,
+2026-12-20; record section 32):** the official web render is the authority for what is
+visible — the source USD carries more elements, disabled by proprietary flags (e.g.
+`primvars:arnold:visibility = 0`), so the adapter's hide rule is faithful to author intent
+and the pinned blend's extra elements are the deviation. Reference comparisons use the
+flag-derived element set; a "missing element" that is flag-hidden is correct behavior.
+
 Other shared and renderer-specific work retains the following ownership.
 
 | Area | Where the work happens | What Hyperion has to keep |

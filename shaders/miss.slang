@@ -76,8 +76,10 @@ void backgroundMiss(inout RayPayload payload)
         const float3 lcontrib = payload.throughput * rectContrib;
         payload.radiance += lcontrib;
         if (payload.aovEnabled != 0u) {
+            // The camera ray itself hitting the panel is direct light of the sky pixel; a
+            // continuation's hit is a light-source hit (Cycles' rule, aovAccumLightHit).
             if (payload.depth == 0u) { aovAccumDirect(payload.aov, payload.aovComponent, lcontrib); }
-            else                     { aovAccumIndirect(payload.aov, payload.aovComponent, lcontrib); }
+            else                     { aovAccumLightHit(payload.aov, payload.aovComponent, payload.depth, lcontrib); }
         }
         payload.terminated = true;
         return;
@@ -101,11 +103,13 @@ void backgroundMiss(inout RayPayload payload)
     const float3 contrib = payload.throughput * Le * misW;
     payload.radiance += contrib;
     if (payload.aovEnabled != 0u) {
-        // A camera ray reaching the HDRI directly is `environment`. A continuation's env tail
-        // (depth >= 1) is the return of the BSDF continuation, so it folds into the first hit's
-        // component: aovComponent_*_indirect (the lobe identity carried from depth 0).
+        // A camera ray reaching the HDRI directly is `environment`. A continuation's env tail is
+        // a LIGHT-SOURCE hit and follows Cycles' light-pass rule (aovAccumLightHit): the first
+        // surface's own BSDF continuation reaching the HDRI is that surface's DIRECT light (the
+        // BSDF-sampled half of the same MIS integral its NEE estimates); only a continuation that
+        // left an intermediate surface is indirect. `payload.depth` counts real surfaces so far.
         if (payload.depth == 0u) { payload.aov.environment += contrib; }
-        else                     { aovAccumIndirect(payload.aov, payload.aovComponent, contrib); }
+        else                     { aovAccumLightHit(payload.aov, payload.aovComponent, payload.depth, contrib); }
     }
     payload.terminated = true;
 }
