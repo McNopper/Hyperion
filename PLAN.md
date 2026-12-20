@@ -47,6 +47,17 @@ agreement is inferred from any of it.
 
 ## What follows next
 
+**Program order (2026-12-20, dependency-resorted):** the work converges on a patch release
+(v1.2.2-pre-alpha) and then pauses. Release slice, dependency order: (R1) the jar measurement/
+fix on the flag-derived matched comparison (in flight), (R2) the reference re-pin (the
+faithful export — owner's explicit word pending; the visibility contract directs it), (R3)
+the `test_light_path_aov.cpp` rewrite, (R4) the vendored `check_arch.py` update, (R5) Theia's
+per-frame skinned/morphed bounds, then (R6) the release cut. The calibration chain (view
+transform -> SSIM thresholds -> official-scene alignment) and the larger features follow
+post-release in dependency order — view-transform calibration must precede any threshold or
+official-alignment numbers because a transform change moves every image. Full ledger:
+external `AOV_NOOK_LOCALIZATION_20261218.md` section 33.
+
 The immediate work is the shared Shader Playground transport plan in Harmonia's `PLAN.md`.
 Hyperion's order is:
 
@@ -108,7 +119,14 @@ floors 1.91%/0.03% Hyperion, 1.22%/2.79% Cycles). Open for the thread: re-pin th
 refuses to overwrite pinned files — the owner's call); the residual −6.6% indirect (mostly
 `towel_005` at 0.947, start with the fuzz lobe); the jar with the corrected AOV; and
 reference-side object gaps (paintBrushes 1.855x, cardboardSeat1 1.446x, pacifierRubber 1.152x).
-Detail: external `AOV_NOOK_LOCALIZATION_20261218.md` section 31. **Visibility contract (owner,
+Detail: external `AOV_NOOK_LOCALIZATION_20261218.md` section 31. **Jar (2026-12-20, section
+34):** measured on the flag-derived UDIM-faithful reference — median H/C **0.724 ± 0.014**
+(a real deficit; the old 1.448 mean is a coat-glint tail), carrier localized to the thin-wall
+transmission lobe in the narrow-α regime (≈0.954 per wall crossing at α_t 1.8e-4, fireflies
+below), with four recorded reference divergences (D-A the α_t delta classification —
+citation-audited; D-B the continuous narrow-α lobe mechanism, open; D-C the
+shadow-terminator branch; D-D the reference's caustics trick). The fix round (R1b: unit
+probe → D-A → water SSS re-measure) is queued. **Visibility contract (owner,
 2026-12-20; record section 32):** the official web render is the authority for what is
 visible — the source USD carries more elements, disabled by proprietary flags (e.g.
 `primvars:arnold:visibility = 0`), so the adapter's hide rule is faithful to author intent
