@@ -68,10 +68,11 @@ void backgroundMiss(inout RayPayload payload)
     // of a bulk-subsurface walk is a regular paired vertex whose continuation is MIS-weighted
     // like any other.
     bool hitRectLight = false;
+    float rectHitDistance = kInf;
     float3 rectContrib = 0.0.xxx;
     rectContrib = evalAnalyticRectLightHits(
         WorldRayOrigin(), WorldRayDirection(), payload.lastBsdfPdf, payload.specularBounce,
-        lights, pushConst.analyticLightCount, hitRectLight);
+        kInf, lights, pushConst.analyticLightCount, hitRectLight, rectHitDistance);
     if (hitRectLight) {
         const float3 lcontrib = payload.throughput * rectContrib;
         payload.radiance += lcontrib;

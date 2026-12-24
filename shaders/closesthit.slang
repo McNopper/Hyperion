@@ -39,6 +39,40 @@ struct HyperionTracer : ITracer {
     }
 }
 
+/// An analytic rectangle is the first surface on this segment when its intersection precedes the
+/// geometry hit. Testing only the miss shader loses the BSDF-sampled half of the NEE MIS integral
+/// whenever real geometry stands behind the panel (the deficit was localized through continuous
+/// glass). Keep the contribution/AOV rule identical to backgroundMiss; only the segment bound differs.
+bool shadeAnalyticRectLightBeforeGeometry(inout RayPayload payload) {
+    // This repair covers continuation rays only. Primary-ray panel visibility remains the existing
+    // miss-path policy; changing it needs an explicit per-light camera-visibility descriptor,
+    // not behavior inferred from the geometry hit behind a panel.
+    if (payload.depth == 0u) {
+        return false;
+    }
+    bool hit = false;
+    float hitDistance = RayTCurrent();
+    const float3 value = evalAnalyticRectLightHits(
+        WorldRayOrigin(), WorldRayDirection(), payload.lastBsdfPdf, payload.specularBounce,
+        RayTCurrent(), lights, pushConst.analyticLightCount, hit, hitDistance);
+    if (!hit) {
+        return false;
+    }
+    if (payload.insideMedium) {
+        mediumBoundaryTransmittance(payload.throughput, payload.mediumSigmaT, payload.mediumAlbedo,
+                                    mediumIsPureAbsorber(payload.mediumAlbedo), hitDistance);
+    }
+    const float3 contribution = payload.throughput * value;
+    payload.radiance += contribution;
+    if (payload.aovEnabled != 0u) {
+        if (payload.depth == 0u) { aovAccumDirect(payload.aov, payload.aovComponent, contribution); }
+        else                     { aovAccumLightHit(payload.aov, payload.aovComponent, payload.depth, contribution); }
+    }
+    payload.passedThrough = false;
+    payload.terminated = true;
+    return true;
+}
+
 /// RayPayload <-> SMS path-state mappers (SMS bookkeeping only; never estimator state).
 SmsPathState smsPayloadPath(RayPayload payload) {
     return makeSmsPathState(payload.smsClass,uint2(payload.smsCaster,payload.smsCasterMat),payload.smsPrefixSpecular);
@@ -352,6 +386,9 @@ void shadeNonOwnerInsideMedium(inout RayPayload payload, HitInfo hit)
 [shader("closesthit")]
 void triangleClosestHit(inout RayPayload payload, in BuiltInTriangleIntersectionAttributes attr)
 {
+    if (shadeAnalyticRectLightBeforeGeometry(payload)) {
+        return;
+    }
     HitInfo hit = makeTriangleHit(attr);
     if (payload.insideMedium) {
         if (hit.instanceIndex == payload.mediumOwner) {
@@ -370,6 +407,9 @@ void triangleClosestHit(inout RayPayload payload, in BuiltInTriangleIntersection
 [shader("closesthit")]
 void sphereClosestHit(inout RayPayload payload, in SphereIntersectionAttributes attr)
 {
+    if (shadeAnalyticRectLightBeforeGeometry(payload)) {
+        return;
+    }
     HitInfo hit = makeSphereHit(attr);
     if (payload.insideMedium) {
         if (hit.instanceIndex == payload.mediumOwner) {
