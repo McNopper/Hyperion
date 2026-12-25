@@ -354,8 +354,9 @@ void hyperion::Application::record(VkCommandBuffer cmd, const harmonia::app::Ren
                 harmonia::core::Logger::error("TLAS update failed: VkResult {}", static_cast<std::int32_t>(r));
             }
             // A sequence capture restarts accumulation once per output frame
-            // and owns that restart: with a shutter the tick changes from
-            // sample to sample inside one frame, and all of them accumulate.
+            // (in AppOffscreen) and owns that restart: with a shutter the time
+            // changes once per time-sample stratum (consecutive samples share
+            // one instant via timeSampleOfFrame), and all accumulate.
             if (!sequenceCaptureActive()) {
                 resetAccumulation();
             }

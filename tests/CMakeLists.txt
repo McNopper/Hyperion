@@ -82,6 +82,7 @@ set(HYPERION_INTEGRATION_TEST_SOURCES
     integration/test_smoke.cpp
     integration/test_render.cpp
     integration/test_capture_sampling_contract.cpp
+    integration/test_capture_haze.cpp
 )
 
 add_executable(hyperion_integration_tests
