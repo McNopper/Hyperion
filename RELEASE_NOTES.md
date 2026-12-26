@@ -1,9 +1,10 @@
-# Hyperion Unreleased integration candidate (2026-12-26) - local, untagged, not pushed
+# Hyperion v1.2.3-pre-alpha (2026-12-26) - prerelease
 
-Integration candidate consuming the local working-tree Harmonia candidate (`shaders/` and
-`src/` local sibling via `FETCHCONTENT_SOURCE_DIR_HARMONIA` override), not the tagged
-Harmonia v1.2.2-pre-alpha release alone. Version and `FetchContent` pins stay at 1.2.2 until
-upstream tags are published and a coordinated release commit moves them.
+Prerelease consuming **Harmonia v1.2.3-pre-alpha** and **Aether v1.2.3-pre-alpha** (both
+`FetchContent` `GIT_TAG` pins move in the release commit; slang-math `v1.0.0-pre-alpha`
+arrives via Harmonia). Project version is `1.2.3`. Local verification built against the
+local sibling checkouts via `FETCHCONTENT_SOURCE_DIR_*` overrides matching the tagged
+release commits.
 
 ## Changes
 - Adapts to Harmonia's per-channel AOV pass weights (`float3` diffuse/glossy weights in
@@ -51,10 +52,12 @@ upstream tags are published and a coordinated release commit moves them.
 - Linux CI cross-check in WSL2 Ubuntu (g++ 15.2.0, exact CI Linux configure flags): Linux
   `cppcheck` CI and `ruff` CI legs **PASS**; Linux configure **OK** and Ninja compiled/linked
   `libharmonia_app.a`, `libhyperion_scene.a`, `libhyperion_renderer.a` and `hyperion_unit_tests`
-  cleanly under `-Werror` (reached 254/295 steps before the host WSL service dropped sessions
-  and subsequently failed all new session creation with Wsl/Service/E_UNEXPECTED). Full
-  Linux link completion is **not claimed green locally** (left to hosted `ubuntu-26.04` CI or
-  a user-run retry after restarting WSL).
+  cleanly under `-Werror` (reaching 254/295 steps before host WSL2 session drops). Journal
+  showed `init.scope` reaching 14.9 GB RAM plus 3.9 GB swap peak from overlapping heavy
+  `slangc` processes (OOM kill of one 7.8 GB-RSS `slangc`, then systemd scope SIGKILL and
+  Wsl/Service/E_UNEXPECTED during recovery). Full Linux build completion is verified by
+  hosted `ubuntu-26.04` CI on this release commit, and the GitHub Release is published only
+  after hosted CI passes on Windows and Linux (not claimed green from local WSL).
 
 # Hyperion v1.2.2-pre-alpha (2026-12-20) - prerelease
 
