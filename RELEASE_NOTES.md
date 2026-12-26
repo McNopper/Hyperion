@@ -1,4 +1,62 @@
-# Hyperion v1.2.2-pre-alpha (2026-12-20) — prerelease
+# Hyperion Unreleased integration candidate (2026-12-26) - local, untagged, not pushed
+
+Integration candidate consuming the local working-tree Harmonia candidate (`shaders/` and
+`src/` local sibling via `FETCHCONTENT_SOURCE_DIR_HARMONIA` override), not the tagged
+Harmonia v1.2.2-pre-alpha release alone. Version and `FetchContent` pins stay at 1.2.2 until
+upstream tags are published and a coordinated release commit moves them.
+
+## Changes
+- Adapts to Harmonia's per-channel AOV pass weights (`float3` diffuse/glossy weights in
+  `shaders/raygen.slang`, `shaders/miss.slang`, `shaders/common.slang`) and shared effective BSDF:
+  `shaders/closesthit.slang` populates `SurfaceHit.meshNormal` (`f.meshNormal` for surfaces,
+  smooth exit normal at bulk-SSS exits), and `shaders/photon_closesthit.slang` forwards
+  `meshNormal` into importance sampling and removes the outer Chiang continuation factor.
+- Retires the stale C++ BSDF mirror unit tests (formerly tests/unit/test_bsdf.cpp);
+  OpenPBR BSDF conformance is now tested on the shipped Slang shaders in Harmonia's
+  real-shader GPU suites (for example Harmonia's test_openpbr_conformance component suite).
+- Regenerates all 36 README screenshot PNGs in `screenshots/` at 1280x720, 64 samples per pixel
+  with validation layers on: the 30 gallery scenes, the 4 Shader Playground views (from the
+  source-faithful `final_four_view_v1_1_0` TOMLs) and the 2 Bistro views (static, zero analytic
+  light TOMLs: `BistroExterior_static_envonly` and `BistroInterior_Wine_rt` - non-animated so
+  no ANI7 single-tick reset warning). Updates `README.md` and `AGENTS.md` terminator/budget text.
+
+## Verification (local Windows, validation layers on)
+- Release test class per owner policy 2026-12-19 (slow SMS/photon fixture families are not
+  executed for releases; on-demand only):
+  `ctest -E "Sms|Photon"` (serial) **24/24 entries passed, 0 failed, 0 skipped** (exit 0,
+  2423.48 s; includes `test_tidy` 36.19 s and `test_arch` 0.12 s). Direct
+  `hyperion_unit_tests.exe` **5/5 `SamplingPlan` tests passed**, adding the 2 pure-CPU
+  photon-budget tests whose names match `Photon` (`PhotonBatchesPreserveTheExactCameraSampleBudget`,
+  `PhotonBatchRejectsZeroNonDivisibleAndOversizedBudgets`) that the ctest name filter excludes
+  (the other 3 `SamplingPlan` tests are already among the 24 ctest entries) ->
+  **26 unique non-long tests pass, 0 fail**. The slow SMS/photon families themselves were not
+  run to completion for release (an earlier partial unfiltered run had 41/41 completed entries
+  pass before switch-over to the release selection).
+- 15-scene manifest parity against Theia (Harmonia's render_and_validate manifest tool,
+  unchanged limits): **15/15 pass**; Harmonia's Vulkan validation check default gate:
+  **60/60 runs clean**.
+- README screenshots: all 36 promoted PNGs exit 0, valid 1280x720 RGB PNGs, **0 Vulkan
+  validation lines and 0 app error lines** in their logs. Versus prior tracked PNGs: **0 metric
+  flags, 0 structural errors**, scene mean luma ratios within **0.9927 to 1.0166** (`cornell_classic`
+  mean abs diff 0.001/255, PSNR 66.78 dB). Repeat captures of `cornell_classic` and
+  `shaderball_specular` are **byte-identical**. Side-by-side contact sheets visually inspected
+  (camera poses and composition match; no veil/black/NaN regressions). Per-pixel MAD on the two
+  Bistro views is larger (`bistro_wine` mean abs diff 49.412/255, PSNR 9.60 dB, but mean luma
+  40.37 -> 41.04 and luma ratio 1.0166; `bistro_exterior` mean abs diff 16.802/255, luma ratio
+  1.0155) on high-variance indirect lighting at 64 spp; metric flags remain 0.
+- Static/lint: warning-free build, `format-check` (22.1.3), `cppcheck` target, `ruff`, `bandit`,
+  `actionlint`, `yamllint -d relaxed`, `docs-refs --strict` (0 findings, 0 warnings), `check_dead`
+  all pass (exit 0). Shared C++ parity/bump estimator regressions are covered by Harmonia's
+  real-shader suites (`BumpTerminatorFixture` measured pointwise f to Cycles to 0-1.1e-7).
+- Linux CI cross-check in WSL2 Ubuntu (g++ 15.2.0, exact CI Linux configure flags): Linux
+  `cppcheck` CI and `ruff` CI legs **PASS**; Linux configure **OK** and Ninja compiled/linked
+  `libharmonia_app.a`, `libhyperion_scene.a`, `libhyperion_renderer.a` and `hyperion_unit_tests`
+  cleanly under `-Werror` (reached 254/295 steps before the host WSL service dropped sessions
+  and subsequently failed all new session creation with Wsl/Service/E_UNEXPECTED). Full
+  Linux link completion is **not claimed green locally** (left to hosted `ubuntu-26.04` CI or
+  a user-run retry after restarting WSL).
+
+# Hyperion v1.2.2-pre-alpha (2026-12-20) - prerelease
 
 Patch release (fixes only). Consumes **Harmonia v1.2.2-pre-alpha** (the Cycles light-pass
 routing for AOV light-source hits) and **Aether v1.2.2-pre-alpha**.
@@ -53,7 +111,7 @@ jar) are measured, not claimed fixed.
   showing pencils through it) is fixed at its root — a duplicated `GpuMaterial` struct in
   Theia's task shader lagged the shared definition (20 vs 25 fields), so its material reads
   mis-strided and the transparent routing read garbage. Hyperion (no task shader) was
-  unaffected; the shared `gpu_types.slang` now carries compile-time size checks pinned to the
+  unaffected; the shared `Harmonia/shaders/gpu_types.slang` now carries compile-time size checks pinned to the
   CPU `static_assert` values.
 - The four-view data provenance is audited against the Adobe `.mtlx` authoring: the package is
   source-faithful in OpenPBR's units and unchanged; an audit sweep that "fixed" 12 of its

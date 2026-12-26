@@ -77,10 +77,12 @@ void backgroundMiss(inout RayPayload payload)
         const float3 lcontrib = payload.throughput * rectContrib;
         payload.radiance += lcontrib;
         if (payload.aovEnabled != 0u) {
-            // The camera ray itself hitting the panel is direct light of the sky pixel; a
-            // continuation's hit is a light-source hit (Cycles' rule, aovAccumLightHit).
-            if (payload.depth == 0u) { aovAccumDirect(payload.aov, payload.aovComponent, lcontrib); }
-            else                     { aovAccumLightHit(payload.aov, payload.aovComponent, payload.depth, lcontrib); }
+            // Camera ray directly hitting the panel is `emit` (Cycles Emission pass via
+            // film_write_emission_or_background_pass `!(PATH_RAY_ANY_PASS)` -> pass_emission,
+            // matching directly visible emissive triangles); a continuation's hit is a
+            // light-source hit split by carried pass weights (aovAccumLightHitW).
+            if (payload.depth == 0u) { payload.aov.emit += lcontrib; }
+            else { aovAccumLightHitW(payload.aov, payload.aovPassDiffuse, payload.aovPassGlossy, payload.depth, lcontrib); }
         }
         payload.terminated = true;
         return;
@@ -105,12 +107,12 @@ void backgroundMiss(inout RayPayload payload)
     payload.radiance += contrib;
     if (payload.aovEnabled != 0u) {
         // A camera ray reaching the HDRI directly is `environment`. A continuation's env tail is
-        // a LIGHT-SOURCE hit and follows Cycles' light-pass rule (aovAccumLightHit): the first
+        // a LIGHT-SOURCE hit and follows Cycles' light-pass rule (aovAccumLightHitW): the first
         // surface's own BSDF continuation reaching the HDRI is that surface's DIRECT light (the
         // BSDF-sampled half of the same MIS integral its NEE estimates); only a continuation that
         // left an intermediate surface is indirect. `payload.depth` counts real surfaces so far.
         if (payload.depth == 0u) { payload.aov.environment += contrib; }
-        else                     { aovAccumLightHit(payload.aov, payload.aovComponent, payload.depth, contrib); }
+        else { aovAccumLightHitW(payload.aov, payload.aovPassDiffuse, payload.aovPassGlossy, payload.depth, contrib); }
     }
     payload.terminated = true;
 }

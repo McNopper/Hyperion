@@ -65,8 +65,9 @@ bool shadeAnalyticRectLightBeforeGeometry(inout RayPayload payload) {
     const float3 contribution = payload.throughput * value;
     payload.radiance += contribution;
     if (payload.aovEnabled != 0u) {
-        if (payload.depth == 0u) { aovAccumDirect(payload.aov, payload.aovComponent, contribution); }
-        else                     { aovAccumLightHit(payload.aov, payload.aovComponent, payload.depth, contribution); }
+        // Only called for continuation rays (payload.depth > 0); Cycles light-hit direct/indirect
+        // by intervening surface count with carried pass weights.
+        aovAccumLightHitW(payload.aov, payload.aovPassDiffuse, payload.aovPassGlossy, payload.depth, contribution);
     }
     payload.passedThrough = false;
     payload.terminated = true;
@@ -112,11 +113,12 @@ PathState surfacePathState(RayPayload payload)
     state.captureTarget  = 0u;
     state.disableRR      = 0u; // Hyperion always applies RR (ground truth)
     state.rec.flags      = 0u;
-    // Light-path AOV: carry the accumulated buckets + the depth-0 lobe identity across bounces
-    // exactly like `radiance`. integrateSurface sets aovComponent at depth 0; deeper bounces read
-    // the carried value so every continuation contribution lands in aovComponent_*_indirect.
+    // Light-path AOV: carry the accumulated buckets + the depth-0 BSDF pass weights across
+    // bounces exactly like `radiance`. integrateSurface sets them at depth 0; deeper bounces
+    // and light hits read the carried pass_diffuse_weight / pass_glossy_weight.
     state.aov            = payload.aov;
-    state.aovComponent   = payload.aovComponent;
+    state.aovPassDiffuse = payload.aovPassDiffuse;
+    state.aovPassGlossy  = payload.aovPassGlossy;
     state.aovEnabled     = payload.aovEnabled;
     return state;
 }
@@ -140,7 +142,8 @@ void storeSurfacePathState(inout RayPayload payload, PathState state)
     payload.mediumEta      = state.mediumEta;
     payload.mediumBulkSss  = state.mediumBulkSss;
     payload.aov            = state.aov;
-    payload.aovComponent   = state.aovComponent;
+    payload.aovPassDiffuse = state.aovPassDiffuse;
+    payload.aovPassGlossy  = state.aovPassGlossy;
     payload.aovEnabled     = state.aovEnabled;
 }
 
@@ -180,6 +183,7 @@ void shadeBulkSssExit(inout RayPayload payload, HitInfo hit)
     surf.position  = hit.position;
     surf.shadowPos = hit.position;
     surf.normal    = N;
+    surf.meshNormal = N;
     surf.geoNormal = geoN;
     surf.backface  = false;
     surf.T = T; surf.B = B;
@@ -324,6 +328,7 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     surf.position  = hit.position;
     surf.shadowPos = hit.smoothPosition;
     surf.normal    = f.normal;
+    surf.meshNormal = f.meshNormal;
     surf.geoNormal = f.geoNormal;
     surf.backface  = f.backface;
     surf.T = f.T; surf.B = f.B;

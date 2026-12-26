@@ -88,7 +88,7 @@ expected noise at 64 samples per pixel.
 Two external scenes, converted to Aether TOML and loaded like any other scene. The **OpenPBR Shader
 Playground** in its four camera views, and **Amazon Lumberyard Bistro** (ORCA core) as static scenes
 without the analytic light for rasterization - the environment and the emissive surfaces light them:
-the exterior and the wine cellar. Both are a separate download from the Aether repository (`scenes-v1.1.0-pre-alpha`), as TOML only.
+the exterior and the wine cellar. Both are a separate download from the Aether repository (`scenes-v1.1.0-pre-alpha`), as TOML only. The 30 gallery scenes are rendered by `tools/generate_gallery.ps1`; these six external-scene screenshots are rendered from their converted scene TOMLs at the same gallery budget (1280×720, 64 samples per pixel).
 
 OpenPBR Shader Playground Copyright 2024 Adobe. All rights reserved.
 
@@ -281,15 +281,20 @@ estimator:
    not consume a bounce;
 3. samples the emissive lights and the environment (NEE);
 4. samples the BSDF for the continuation direction and multiplies the throughput by the sample
-   weight, attenuated by the shadow-terminator factor of Chiang et al. (2019);
+   weight (which already contains the per-lobe Cycles bump/terminator factor computed inside
+   `Harmonia/shaders/bsdf.slang` from `meshNormal` and `geoNormal`, with no outer scalar factor);
 5. applies Russian roulette from depth 3.
 
 The BSDF itself (`evalBSDF`, `pdfBSDF`, `sampleBSDF`) is the shared OpenPBR implementation in
 `Harmonia/shaders/bsdf_shared.slang`; the material model is documented once in the
 [Harmonia README](https://github.com/McNopper/Harmonia/blob/main/README.md#material-model--openpbr-surface-v112).
-The OpenPBR conformance tests live in this repository: `tests/unit/test_bsdf.cpp` mirrors the
-shared BSDF formulas in C++ and checks them against Monte-Carlo integration, reciprocity and
-energy conservation. A change to the shared BSDF is verified there first.
+The OpenPBR conformance tests live in Harmonia and execute the shipped Slang shaders on GPU
+via `ShaderDispatchFixture` (`Harmonia/tests/component/test_openpbr_conformance.cpp` with
+`Harmonia/tests/shaders/openpbr_conformance_test.slang`, plus `bsdf_sampler_consistency_test` and
+`aov_light_pass_test`): energy conservation, white-furnace limits, sampler/density
+consistency with statistical standard errors and negative controls, and AOV pass routing.
+A change to the shared BSDF is verified there first. Hyperion keeps no C++ mirror of the
+BSDF formulas (a mirror can silently drift from the shader).
 
 ### Volumetric subsurface and transmission
 
@@ -691,12 +696,18 @@ All suites use Google Test and need a GPU except the unit suite. Every test is r
 `RUN_SERIAL`, so `ctest -j` cannot parallelize them.
 
 ```powershell
-cd build; ctest --output-on-failure     # or: ctest --preset win
+cd build; ctest --output-on-failure     # or: ctest --preset win (all tests, incl. slow SMS/photon fixtures)
+ctest -E "Sms|Photon" --output-on-failure   # release selection
 ```
+
+The slow SMS/photon fixture families are not executed for releases (owner policy 2026-12-19);
+they are on-demand only. The release gate is `ctest -E "Sms|Photon"` plus the two CPU-only
+`SamplingPlan.Photon*` unit tests in `hyperion_unit_tests` (whose names match the `Photon`
+filter); OpenPBR conformance of the shared BSDF runs in Harmonia's GPU suites.
 
 | Executable | Sources | Covers |
 |------------|---------|--------|
-| `hyperion_unit_tests` | `tests/unit/test_bsdf.cpp`, `tests/unit/test_sampling_plan.cpp` | OpenPBR conformance of the shared BSDF (mirrored in C++): energy conservation, reciprocity, sampler and density consistency, thin film, sheen, medium exit with total internal reflection. The sample-count plan. |
+| `hyperion_unit_tests` | `tests/unit/test_sampling_plan.cpp` | The sample-count plan. Shared BSDF OpenPBR conformance runs on GPU in Harmonia's `harmonia_component_tests` (`OpenPbrConf_*`, `BsdfSamplerConsistency_*`, `AovLightPass_*`, `BumpTerminatorFixture.*`). |
 | `hyperion_module_tests` | `tests/module/` | Scene build (BLAS and TLAS for meshes, spheres and instances), animated TLAS refit, shader-binding-table compliance, frame sampling (the ray-generation shader writes only the current frame; the shared accumulation is the only history owner), the manifold-sampling scene reader and its end-to-end fixtures. |
 | `hyperion_integration_tests` | `tests/integration/` | A start-up smoke test, a Cornell-box render that must be non-black, and the capture sampling contract (sample budget, reproducibility per seed, refusal of a multi-sample capture without accumulation). |
 | `hyperion_diag` | `tests/diag/test_sdl_vulkan_init.cpp` | Not a test: a stand-alone program that initializes the Vulkan loader, SDL3, a hidden window, a Vulkan instance and a surface, and enumerates the physical devices, printing a `DIAG:` line for every step (`all steps passed` at the end). It locates a start-up crash without the renderer. |

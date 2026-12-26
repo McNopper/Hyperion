@@ -51,38 +51,34 @@ void shadePhotonBulkSssExit(inout RayPayload payload, HitInfo hit)
     buildAnisotropyFrame(N, hit.tangent, T, B);
     SurfaceFrame f;
     f.normal    = N;
+    f.meshNormal = N;
     f.geoNormal = geoN;
     f.T = T; f.B = B;
     f.coatN = N; f.coatT = T; f.coatB = B;
     f.backface  = false;
     payload.insideMedium  = false;
     payload.mediumBulkSss = false;
-    photonBsdfContinuation(payload, hit.position, geoN, wo, whiteDiffuseExitMaterial(), f);
+    photonBsdfContinuation(payload, hit.position, geoN, wo, whiteDiffuseExitMaterial(), f, N);
 }
 
 /// Importance-side BSDF continuation of a light path at a surface vertex: the adjoint BSDF
-/// sample, the terminator factor, Russian roulette and the continuation ray - a light path has
-/// no emission and no NEE here. `position` / `originNormal` spawn the continuation ray (the RAW
-/// outward-winding geometric normal, the dielectric-sidedness contract); `f` is the resolved
-/// shading frame and `wo` the direction toward the path's previous vertex, front-facing in it.
+/// sample (which already carries per-lobe Cycles bump/terminator M_c inside its weight via
+/// evalBSDF/pdfBSDF when meshNormal is supplied), Russian roulette and the continuation ray -
+/// a light path has no emission and no NEE here. `position` / `originNormal` spawn the continuation
+/// ray (the RAW outward-winding geometric normal, the dielectric-sidedness contract); `f` is the
+/// resolved shading frame, `meshNormal` the pre-map smooth normal and `wo` the direction toward
+/// the path's previous vertex, front-facing in it.
 /// Shared by real surfaces and the bulk-subsurface exit vertex so both continue identically.
 void photonBsdfContinuation(inout RayPayload payload, float3 position, float3 originNormal,
-                            float3 wo, GpuMaterial mat, SurfaceFrame f)
+                            float3 wo, GpuMaterial mat, SurfaceFrame f, float3 meshNormal)
 {
     BSDFSample sampled = sampleBSDFImportance(mat, wo, f.normal, f.T, f.B,
-        f.coatN, f.coatT, f.coatB, f.backface, payload.seed);
+        f.coatN, f.coatT, f.coatB, f.backface, payload.seed, meshNormal, f.geoNormal);
     if (sampled.pdf <= 0.0 || maxComp(sampled.weight) <= 0.0 || !all(isfinite(sampled.weight))) {
         payload.terminated = true;
         return;
     }
-    float continuationG;
-    float continuationFactor = shadowTerminatorFactor(f.normal, f.geoNormal,
-        normalize(sampled.direction), continuationG);
-    if (continuationFactor <= 0.0) {
-        payload.terminated = true;
-        return;
-    }
-    payload.throughput *= sampled.weight * continuationFactor;
+    payload.throughput *= sampled.weight;
     payload.specularBounce = sampled.isDelta;
     payload.lastBsdfPdf = sampled.isDelta ? 1.0e30 : sampled.pdf;
     payload.insideMedium = sampled.entersMedium;
@@ -160,7 +156,7 @@ void shadePhotonSurface(inout RayPayload payload, HitInfo hit)
         return;
     }
 
-    photonBsdfContinuation(payload, hit.position, hit.geoNormal, wo, mat, f);
+    photonBsdfContinuation(payload, hit.position, hit.geoNormal, wo, mat, f, f.meshNormal);
 }
 
 [shader("closesthit")]

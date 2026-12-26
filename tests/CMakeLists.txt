@@ -5,11 +5,11 @@ include(GoogleTest)
 #
 # Only Hyperion-specific tests live here. Shared CPU tests (math, color space,
 # tonemapping, procedural geometry, material library) moved to Harmonia/Aether.
-#   - BSDF: GGX/Smith importance-sampling and energy-conservation properties
-#           the path tracer relies on.
+# OpenPBR BSDF conformance is tested in Harmonia by executing the shipped Slang
+# shaders on GPU (`openpbr_conformance_test`, `bsdf_sampler_consistency_test`,
+# `aov_light_pass_test`), never a mirrored C++ BSDF copy that can drift.
 # ---------------------------------------------------------------------------
 set(HYPERION_UNIT_TEST_SOURCES
-    unit/test_bsdf.cpp
     unit/test_sampling_plan.cpp
 )
 

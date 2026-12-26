@@ -137,7 +137,7 @@ Other shared and renderer-specific work retains the following ownership.
 
 | Area | Where the work happens | What Hyperion has to keep |
 |------|------------------------|---------------------------|
-| BSDF, surface estimator, sampling | Harmonia | The result stays unbiased: no clamp, no special case, no loosened tolerance. The OpenPBR conformance tests in `tests/unit/test_bsdf.cpp` are updated together with a change to the shared BSDF. |
+| BSDF, surface estimator, sampling | Harmonia | The result stays unbiased: no clamp, no special case, no loosened tolerance. The real-shader GPU OpenPBR conformance tests in Harmonia (`test_openpbr_conformance.cpp`, `test_bsdf_sampler_consistency.cpp`) are updated together with a change to the shared BSDF. |
 | Manifold sampling and reservoir reuse | Harmonia (shared solver and classifier), Theia (reuse) | `--sms-mode off` stays the plain path-traced reference. Hyperion holds only payload and scene adapters. |
 | Parity comparison and thresholds | Harmonia | A reference image is rendered with 256 samples per pixel at 320×240. The budget changes only together with a newly measured set of thresholds. |
 | Scene format, animation and deformation data | Aether | The scene loader contract (a camera placement is mandatory) and the shared scene hooks that `hyperion::Scene` implements. |
@@ -151,9 +151,9 @@ adopted.
 
 | Measurement | Value | What it measures |
 |-------------|-------|------------------|
-| Test suites | 103 of 103 pass (current working tree) | Unit, module and integration suites of this repository |
+| Test suites (release class) | 24/24 ctest entries pass (`ctest -E "Sms|Photon"`, includes `test_tidy` and `test_arch`) plus 5/5 `SamplingPlan` unit tests run directly (26 unique non-long tests, 0 fail); slow SMS/photon families on demand only per owner policy 2026-12-19; stale C++ mirror `test_bsdf.cpp` retired in favour of Harmonia's GPU real-shader BSDF suites | Measured 2026-12-26 on the integration working tree (not all historical unit cases, which retired with the C++ mirror) |
 | Parity comparison | 15 of 15 scenes pass: `mean_diff` ≤ 120, Rel-MSE ≤ 250, SSIM ≥ 0.6, luminance-histogram correlation ≥ 0.8 (320×240; Hyperion 256 samples per pixel, Theia 256 frames) | Agreement between Theia and the Hyperion reference under Harmonia's thresholds; these thresholds belong to this budget |
-| Gallery | 30 of 30 PNGs byte-identical when regenerated at 1280×720 with 64 samples per pixel | Reproducibility of a capture and stability of the rendering path |
+| Gallery | 30 gallery scenes rendered at 1280×720 with 64 samples per pixel; repeat captures are byte-identical on samples (verified `cornell_classic` and `shaderball_specular`). Byte-identical to tracked PNGs is expected only when the rendering path is unchanged since those PNGs were captured | Capture reproducibility; all 36 README PNGs (incl. 4 Playground and 2 Bistro) regenerated 2026-12-26 |
 | Vulkan validation over the full gallery | 60 of 60 runs without a validation message or application warning | Valid Vulkan usage on every scene |
 | Capture reproducibility | Same seed and settings: identical EXR pixels. Seeds 123 and 456: 13,556 of 19,200 Cornell pixels differ | The seed selects the sample stream; a capture is replayable |
 | Progressive samples | 8 accumulated single samples differ from the first sample in 13,289 of 19,200 pixels | A capture does not repeat its first sample |

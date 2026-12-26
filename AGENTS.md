@@ -18,7 +18,10 @@ is aligned to. Summary: [README.md, Architecture](README.md#architecture).
   `src/hyperion/scene/`, the per-frame recording in `src/hyperion/renderer/` and the host
   subclass in `src/demo/`. Its classes live in `namespace hyperion`.
 - Hyperion never depends on Theia. Code that both renderers need moves down into Harmonia.
-- The OpenPBR conformance tests of the shared BSDF are `tests/unit/test_bsdf.cpp`.
+- The OpenPBR conformance tests of the shared BSDF live in Harmonia and execute the
+  shipped Slang shaders on GPU (`Harmonia/tests/component/test_openpbr_conformance.cpp`
+  with `Harmonia/tests/shaders/openpbr_conformance_test.slang`, `bsdf_sampler_consistency_test`, and
+  `aov_light_pass_test`). Hyperion keeps no mirrored C++ copy of the BSDF.
 
 ## Running
 

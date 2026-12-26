@@ -68,11 +68,12 @@ void pathTracingRaygen()
         // Distance to the surface the camera ray ends on (kInf for the sky):
         // written by the closest-hit and the miss shader of the first segment.
         payload.primaryT = kInf;
-        // Light-path AOV: zero the per-path buckets, carry the gate + a lobe-identity sentinel.
-        // integrateSurface classifies aovComponent at depth 0; deeper bounces read the carried value.
-        payload.aov          = aovEmpty();
-        payload.aovComponent = 0u;
-        payload.aovEnabled   = pushConst.aovEnabled;
+        // Light-path AOV: zero the per-path buckets and initialize pass weights (integrateSurface
+        // sets pass_diffuse_weight / pass_glossy_weight from the depth-0 BSDF sample).
+        payload.aov           = aovEmpty();
+        payload.aovPassDiffuse = float3(1.0, 0.0, 0.0);
+        payload.aovPassGlossy  = 0.0.xxx;
+        payload.aovEnabled    = pushConst.aovEnabled;
         // Initialize only live SMS slots. SMS-off uses a zero-capacity queue
         // with one dummy record, so no per-pixel write is valid or necessary.
         if (pushConst.smsPartitionResolution != 0u) {

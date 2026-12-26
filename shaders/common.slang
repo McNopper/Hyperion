@@ -138,9 +138,10 @@ struct RayPayload {
     MediumStack photonProbeStack : read(caller, closesthit) : write(caller, closesthit);
     // Light-path AOV decomposition (see LIGHT_PATH_AOV_DESIGN.md). Accumulates across bounces
     // exactly like `radiance` (sum of buckets == radiance); parallel, never affects the estimate.
-    AovBuckets aov          : read(caller, closesthit, miss) : write(caller, closesthit, miss);
-    uint       aovComponent : read(caller, closesthit, miss) : write(caller, closesthit, miss);
-    uint       aovEnabled   : read(caller, closesthit, miss) : write(caller, closesthit, miss);
+    AovBuckets aov           : read(caller, closesthit, miss) : write(caller, closesthit, miss);
+    float3     aovPassDiffuse : read(caller, closesthit, miss) : write(caller, closesthit, miss);
+    float3     aovPassGlossy  : read(caller, closesthit, miss) : write(caller, closesthit, miss);
+    uint       aovEnabled    : read(caller, closesthit, miss) : write(caller, closesthit, miss);
 };
 
 /// Shadow-ray payload. `transmittance` is the running ∏(1-α) accumulated by the
