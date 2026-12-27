@@ -27,9 +27,11 @@ This page is the entry point to the documentation.
 
 ## Screenshots
 
-All 30 gallery scenes, rendered at 64 samples per pixel and 1280×720. The sample count is kept
-low so that the whole gallery can be rendered in one pass; the remaining fireflies are the
-expected noise at 64 samples per pixel.
+All 30 gallery scenes, rendered at 64 samples per pixel and 1280×720 with validation layers on,
+plus the 4 OpenPBR Shader Playground views and 2 static Bistro views below (36 README PNGs in all).
+The sample count is kept low so that the whole set can be rendered in one pass; the remaining
+fireflies are the expected noise at 64 samples per pixel. Repeat captures with the same seed and
+settings are byte-identical.
 
 | cornell_classic | cornell_classic_rec709 | cornell_empty |
 |:---:|:---:|:---:|
@@ -85,10 +87,13 @@ expected noise at 64 samples per pixel.
 |:---:|:---:|
 | ![bistro_exterior](screenshots/bistro_exterior.png) | ![bistro_wine](screenshots/bistro_wine.png) |
 
-Two external scenes, converted to Aether TOML and loaded like any other scene. The **OpenPBR Shader
+Two external scenes, converted to Aether TOML and loaded like any other scene: the **OpenPBR Shader
 Playground** in its four camera views, and **Amazon Lumberyard Bistro** (ORCA core) as static scenes
-without the analytic light for rasterization - the environment and the emissive surfaces light them:
-the exterior and the wine cellar. Both are a separate download from the Aether repository (`scenes-v1.1.0-pre-alpha`), as TOML only. The 30 gallery scenes are rendered by `tools/generate_gallery.ps1`; these six external-scene screenshots are rendered from their converted scene TOMLs at the same gallery budget (1280×720, 64 samples per pixel).
+without analytic lights — the environment and the emissive surfaces light them — in the exterior and
+wine cellar views. Both TOML packages are a separate download from the Aether repository
+(`scenes-v1.1.0-pre-alpha`), as TOML only. The 30 gallery scenes are rendered by
+`tools/generate_gallery.ps1`; these six external-scene screenshots are rendered from their converted
+scene TOMLs at the same gallery budget (1280×720, 64 samples per pixel, validation layers on).
 
 OpenPBR Shader Playground Copyright 2024 Adobe. All rights reserved.
 
@@ -130,8 +135,9 @@ needs, and it uses none of the approximations a real-time renderer needs to stay
   contaminate the accumulation.
 - Russian roulette (the random early termination of dark paths) is always active. It shortens
   paths without changing the expected result.
-- A captured image never passes through the denoiser. The denoiser runs in the interactive
-  window only.
+- A capture's EXR never passes through the denoiser. By default the denoiser runs in the
+  interactive window only; `--denoise-capture` opts only presentation outputs (PNG and a
+  separate `<stem>_denoised.exr`) into it, never the primary EXR.
 - A capture is reproducible: the same `--rng-seed` and settings produce the same pixels.
 
 The output is therefore an unbiased estimate of the true image. Theia is aligned to it: a
@@ -141,7 +147,10 @@ regenerated, and Theia is then updated to match.
 ### Host and renderer
 
 Hyperion consumes Aether and Harmonia through CMake `FetchContent`, pinned to release tags in
-`CMakeLists.txt`. The executable is a thin subclass of Harmonia's application host
+`CMakeLists.txt`. The current released version is **`v1.2.3-pre-alpha`**
+(`project(hyperion VERSION 1.2.3)`); its release commit pins Aether and Harmonia `GIT_TAG` to
+`v1.2.3-pre-alpha` (slang-math `v1.0.0-pre-alpha` via Harmonia; GoogleTest `v1.15.2`). The
+executable is a thin subclass of Harmonia's application host
 `harmonia::app::App`. The host owns the window, swapchain, HDR target, accumulation, tonemapping,
 presentation and scene loading; Hyperion plugs its renderer in through the
 `harmonia::app::IRenderer` interface.
@@ -173,9 +182,9 @@ Hyperion's classes live in `namespace hyperion`; shared classes live in `namespa
   shaders, dispatched indirectly through `vkCmdTraceRaysIndirect2KHR`.
 - Unidirectional path tracing with configurable bounce depth and sample count, converging
   without bias.
-- Next-event estimation for emissive triangles, emissive analytic spheres, the environment, and
-  the scene's analytic point, spot, directional and rectangular lights
-  map, with multiple importance sampling between environment sampling and BSDF sampling.
+- Next-event estimation for emissive triangles, emissive analytic spheres, the environment map,
+  and the scene's analytic point, spot, directional and rectangular lights, with multiple
+  importance sampling between light sampling and BSDF sampling.
 - OpenPBR Surface v1.1.2 through the shared Harmonia BSDF: thin-film iridescence, dispersion,
   coat, fuzz, and subsurface and transmission rendered as a volumetric random walk.
 - Image-based lighting with importance sampling of the environment map.
@@ -203,18 +212,20 @@ For every pixel, the ray-generation shader (`shaders/raygen.slang`) traces
    updates the path state carried in the ray payload (`shaders/common.slang`): accumulated
    radiance, throughput, the next ray, the random-number state, the distance to the primary
    surface and the medium state.
-3. It composites the radiance of the sample with the distance haze of a scene that has a `[haze]`
-   section: the shared module `Harmonia/shaders/haze.slang` fades the radiance of the camera ray
-   with the transmittance from the camera to the primary surface and adds the sky in the direction
-   of the ray, read from a strongly blurred level of the environment map. A sample whose primary
-   ray reaches the sky is left as it is. Shadow and secondary rays do not pass through the medium.
-4. It multiplies the radiance by the camera exposure, limits the sample at zero from below,
-   replaces a non-finite value by zero and adds the sample to the pixel sum.
+3. It multiplies the radiance by the camera exposure, limits the sample at zero from below,
+   replaces a non-finite value by zero, and composites it with the distance haze of a scene that
+   has a `[haze]` section: the shared module `Harmonia/shaders/haze.slang` fades the exposed
+   radiance of the camera ray with the transmittance from the camera to the primary surface and
+   adds the exposed sky in the direction of the ray, read from a strongly blurred level of the
+   environment map. A sample whose primary ray reaches the sky is left as it is. Shadow and
+   secondary rays do not pass through the medium. It adds the result to the pixel sum.
 
 The loop ends when the path terminates, when the maximum number of surface interactions
-(`--depth`) is reached, or when a path has traced `depth + 256` rays. The extra 256 leave room
-for medium segments and opacity pass-throughs, which do not count as surface interactions. The
-ray-tracing pipeline has a constant recursion depth of 2 (ray-generation → hit shader → shadow
+(`--depth`) is reached, or when a path has traced `max_depth + 131072` rays (`kMaxMediumWalk`).
+The extra 131072 leave room for medium segments and opacity pass-throughs, which do not count as
+surface interactions (a cap of 256 truncated dense diffusive walks and biased the white furnace;
+131072 does not). The ray-tracing pipeline has a constant recursion depth of 2 (ray-generation →
+hit shader → shadow
 ray → any-hit or shadow-miss shader); the path itself is iterated in the ray-generation shader,
 so the bounce depth does not change the pipeline.
 
@@ -239,7 +250,7 @@ The camera comes from the scene's `[camera]` table, assembled by Harmonia's `Cam
 |----------|--------|----------|
 | Projection | `vertical_field_of_view` in the camera table or camera preset | Vertical field of view in degrees; 39.1° when the scene sets none. Near and far planes are derived from the camera-to-target distance. |
 | Exposure | `ev100` in the camera table or preset | Every sample's radiance is multiplied by `1 / (1.2 × 2^EV100)`. Without `ev100` the default physical camera applies: f/8, 1/100 s, ISO 100. |
-| Thin lens | none | The shader samples a point on a disk of radius `lensRadius` and aims the ray at the focal point at distance `focusDistance`. The scene camera assembly sets the lens radius to 0 and the focus distance to the camera-to-target distance, so scenes render with a pinhole camera. The lens code is in place but no scene key sets an aperture. |
+| Thin lens | `lens_radius` and `focus_distance` in the `[camera]` table or a camera preset | A positive `lens_radius` (metres) samples a point on a disk of radius `lensRadius` and aims the ray at the focal point at distance `focusDistance` (`focus_distance`, default camera-to-target distance). `lens_radius` 0 or absent keeps the pinhole camera. The Blender exporter writes both keys when Blender's depth of field is enabled with a positive f-stop. |
 
 ### Direct lighting
 
@@ -251,6 +262,7 @@ to reach them by chance (next-event estimation, NEE):
 | Emissive triangles | One triangle is selected proportionally to its power (area × luminance) through a cumulative distribution that `hyperion::Scene` builds; a point on it is drawn uniformly with Shirley's square-root folding of the barycentric coordinates. | The selection probability is folded into the area density, which is converted to a solid-angle density. |
 | Emissive analytic spheres | A direction is drawn uniformly in the cone the sphere subtends. | The selection probability is multiplied into the uniform cone density. |
 | Environment map | A direction is drawn from the 256×128 separable CDF that Harmonia builds from the panorama's luminance weighted by sin(θ). | The CDF density. |
+| Analytic lights (`[[light]]`) | Point at its position, spot at its position with cosine-cone falloff and `range` cutoff, directional along `-direction`, rectangular uniformly over its rolled area (`evalAnalyticLightNEE` in `Harmonia/shaders/path_integrator.slang`). | Point, spot and directional are single-direction samples (weight 1). Rectangular uses solid-angle density `cos(θ_L)·area / dist²` (inverted in weight) with balance-heuristic MIS against `pdfBSDF`; continuation rays also test analytic panel hits (`evalAnalyticRectLightHits` in `shaders/miss.slang` and `shadeAnalyticRectLightBeforeGeometry` in `shaders/closesthit.slang`) with matching MIS weights. |
 
 A shadow ray tests the visibility of each sample. It returns the transmittance: 0 when blocked,
 1 when free, and the product ∏(1 − α) over cut-out surfaces it passes (see
@@ -259,9 +271,13 @@ A shadow ray tests the visibility of each sample. It returns the transmittance: 
 Multiple importance sampling (MIS) with the balance heuristic combines the two ways of reaching
 the environment: the light-sampled contribution is weighted `envPdf / (envPdf + bsdfPdf)`, and a
 path that escapes to the sky after a BSDF sample is weighted `bsdfPdf / (bsdfPdf + envPdf)`
-(`shaders/miss.slang`). Emissive meshes are handled by NEE alone: the emission of an emitter hit
-directly by a path is added only for camera rays and after specular (delta) bounces, where NEE
-cannot sample the light.
+(`shaders/miss.slang`), which adds continuation environment light with that MIS weight when
+environment importance sampling is active and no delta bounce or camera ray is involved.
+Emissive mesh hits are guarded against double-counting with NEE (`evalEmissionGuarded`): for an
+untextured sampled emitter, direct-hit emission is added only on camera rays (`depth == 0`), after
+specular/delta bounces, or when no emissive triangles are sampled (`emissiveTriangleCount == 0`).
+Textured emitters are excluded from constant-radiance triangle NEE and carry their textured
+emission on BSDF hits at every depth (see [Surface shading](#surface-shading)).
 
 ### Surface shading
 
@@ -272,21 +288,30 @@ estimator that Theia uses as well. The texture maps (`map_base_color`, `map_geom
 with roughness in G and metalness in B, `map_emission_color`, `map_geometry_opacity`) are read through a
 bindless array of combined image samplers (set 1, binding 4, up to 1024 entries). The
 estimator traces its shadow rays through the `ITracer` interface; Hyperion's implementation in
-the same shader traces them with `TraceRay` against the shadow hit groups. In order, the
-estimator:
+the same shader traces them with `TraceRay` against the shadow hit groups. `SurfaceHit` carries
+the raw outward-winding `geoNormal` and the unperturbed smooth `meshNormal` (before normal maps).
+In order, the shared `integrateSurface`:
 
-1. terminates the path at an emitter, adding its emission (see
-   [Direct lighting](#direct-lighting) for when the emission is counted);
-2. passes the ray through with probability 1 − α (OpenPBR opacity), a null interaction that does
-   not consume a bounce;
-3. samples the emissive lights and the environment (NEE);
-4. samples the BSDF for the continuation direction and multiplies the throughput by the sample
-   weight (which already contains the per-lobe Cycles bump/terminator factor computed inside
-   `Harmonia/shaders/bsdf.slang` from `meshNormal` and `geoNormal`, with no outer scalar factor);
-5. applies Russian roulette from depth 3.
+1. applies the stochastic opacity gate: with probability 1 − α (`geometry_opacity`, textured)
+   using one shared `presenceRoll` per surface point and sample, the ray continues straight
+   through — a null interaction that consumes no surface bounce and evaluates no emission or BSDF;
+2. applies an opaque matte holdout at `depth == 0` (black, path terminated);
+3. adds front-facing emission through `evalEmissionGuarded` (see
+   [Direct lighting](#direct-lighting) for when the emission is counted). Emission never
+   terminates the path and never replaces NEE or the BSDF;
+4. samples NEE: emissive triangles and spheres, analytic point/spot/directional/rectangular
+   lights (`evalAnalyticLightNEE`), and the environment (`evalEnvNEE`), with MIS;
+5. samples the BSDF with `sampleBSDF` (passing `meshNormal` and `geoNormal`) and multiplies the
+   throughput by `bsdfSample.weight` — which already contains the per-lobe Cycles fd544
+   bump/terminator multiplier `M_c` computed inside shared `evalBSDF`/`sampleBSDF`, while `pdfBSDF`
+   stays the exact proposal pdf in the matching microfacet frames and no outer scalar factor is
+   applied — and spawns the continuation ray (with medium state when entering a medium);
+6. applies Russian roulette once `depth` reaches `kRRMinDepth` (3).
 
-The BSDF itself (`evalBSDF`, `pdfBSDF`, `sampleBSDF`) is the shared OpenPBR implementation in
-`Harmonia/shaders/bsdf_shared.slang`; the material model is documented once in the
+The BSDF entry points (`evalBSDF`, `pdfBSDF`, `sampleBSDF`, `evalBSDFPassWeights`) are defined in
+`Harmonia/shaders/bsdf.slang`, which re-exports `Harmonia/shaders/bsdf_shared.slang` (layer
+primitives, VNDF helpers and the `M_c` bump/terminator helpers). The material model is documented
+once in the
 [Harmonia README](https://github.com/McNopper/Harmonia/blob/main/README.md#material-model--openpbr-surface-v112).
 The OpenPBR conformance tests live in Harmonia and execute the shipped Slang shaders on GPU
 via `ShaderDispatchFixture` (`Harmonia/tests/component/test_openpbr_conformance.cpp` with
@@ -450,9 +475,9 @@ Hyperion uses these topics unchanged. They are described once in the repository 
 
 | Topic | Summary | Reference |
 |-------|---------|-----------|
-| Material model | OpenPBR Surface v1.1.2 is implemented once in `Harmonia/shaders/bsdf_shared.slang` and used identically by both renderers: layer stack, conductor and dielectric Fresnel, thin-film iridescence, fuzz, the dielectric sidedness rule and the transmission tint semantics. | [Harmonia README, Material model](https://github.com/McNopper/Harmonia/blob/main/README.md#material-model--openpbr-surface-v112) |
+| Material model | OpenPBR Surface v1.1.2 is implemented once in `Harmonia/shaders/bsdf.slang` and `Harmonia/shaders/bsdf_shared.slang` and used identically by both renderers: layer stack, conductor and dielectric Fresnel, thin-film iridescence, fuzz, the dielectric sidedness rule and the transmission tint semantics. | [Harmonia README, Material model](https://github.com/McNopper/Harmonia/blob/main/README.md#material-model--openpbr-surface-v112) |
 | Surface estimator and shared shaders | Next-event estimation, BSDF sampling and Russian roulette in `Harmonia/shaders/path_integrator.slang`; the manifold-sampling solver in the shared modules of `Harmonia/shaders/`, included through `Harmonia/shaders/sms_compute.slang`. | [Harmonia README, Shared shaders](https://github.com/McNopper/Harmonia/blob/main/README.md#shared-shaders) |
-| Common command-line flags | Harmonia's `CliParser` parses the flags shared by both renderers (scene selection, output, resolution, validation, random seed, sequence capture). | [Harmonia README, Command-line flags](https://github.com/McNopper/Harmonia/blob/main/README.md#command-line-flags) |
+| Common command-line flags | Harmonia's `CliParser` parses the flags shared by both renderers (scene selection, output, resolution, validation, `--aov`, random seed, sequence capture). | [Harmonia README, Command-line flags](https://github.com/McNopper/Harmonia/blob/main/README.md#command-line-flags) |
 | Frame processing and capture contract | The host submits a frame, drains the renderer's continuations until the frame is ready, then runs accumulation and tone mapping; a capture under `--output` is the raw scene-referred result without the denoiser. | [Harmonia README, How a frame is rendered](https://github.com/McNopper/Harmonia/blob/main/README.md#how-a-frame-is-rendered), [Harmonia ARCHITECTURE.md, Logical frame completion](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#logical-frame-completion) |
 | Parity methodology and thresholds | A Theia capture is compared with a Hyperion reference EXR; the metrics, their limits and the comparison tools belong to Harmonia. | [Harmonia README, Parity methodology](https://github.com/McNopper/Harmonia/blob/main/README.md#parity-methodology), `Harmonia/tools/validation_manifest.toml` |
 | Pipeline binary cache | Driver pipeline binaries persisted across runs, keyed by the driver's pipeline key. | [Harmonia README, Pipeline binary cache](https://github.com/McNopper/Harmonia/blob/main/README.md#pipeline-binary-cache) |
@@ -594,7 +619,8 @@ The common flags parsed by Harmonia that matter for Hyperion:
 | `--output <file>` / `-o` | none | Headless mode: the window stays hidden, the scene is rendered, the files are written and the program exits. There is no `--offscreen` flag. |
 | `--width <n>`, `--height <n>` | 1024, 768 | Render resolution in pixels. |
 | `--rng-seed <n>` | 305419896 | Base seed of the random-number sequence. |
-| `--validation` / `--no-validation` | enabled | Vulkan validation layers. Validation stays on unless it is switched off explicitly. |
+| `--validation` / `--no-validation` | enabled | Vulkan validation layers (`VK_LAYER_KHRONOS_validation`). On by default; `--no-validation` is an interactive-only opt-out for machines without the layer, never used in tests, captures or gates. A validation message (VUID) is a defect to fix. |
+| `--aov` | off | Also writes `<stem>_aov.exr` for an EXR `--output` path (see [Light-path AOV](#light-path-aov)). Leaves the primary beauty EXR unchanged. |
 | `--sequence-frames <N>` | 0 | With `--output`: renders N animation frames to disk instead of one accumulated image. Needed for a clean capture of an animated scene. |
 | `--glare <f>`, `--glare-threshold <f>` | 0, 1.0 | Lens glare, a presentation stage of Harmonia. It is in the PNG of a capture and never in the EXR, so a reference render is not affected by it. |
 
@@ -638,7 +664,9 @@ Harmonia's `--offscreen-frames` has no effect in Hyperion: the number of accumul
 a capture is always the sample count.
 
 A capture is the raw estimator result: the accumulation stage blends the single-sample frames,
-the denoiser is off, and a scene that enables the denoiser stage for a capture is refused. A
+the denoiser is off, and a scene that enables the denoiser stage for a capture is refused (unless
+`--denoise-capture` is given, which denoises only the presentation PNG and a separate
+`<stem>_denoised.exr` while the primary EXR stays raw; `--no-postfx` overrides it). A
 capture with more than one sample per pixel needs the accumulation stage; a scene that disables
 it is refused as well.
 
@@ -649,9 +677,39 @@ per pixel and split seeds, with an uncertainty of at most 0.5%.
 The comparison itself (rendering both renderers, computing the metrics, applying the limits)
 is done with Harmonia's tools and is described in the
 [Harmonia README](https://github.com/McNopper/Harmonia/blob/main/README.md#parity-methodology).
-To check a change for Vulkan validation messages, run Harmonia's
-`Harmonia/tools/check_vulkan_validation.py`; it fails on any validation message and on any
-warning or error line of the application log.
+The manifest thresholds (`mean_diff` ≤ 120, `rel_mse` ≤ 250, SSIM ≥ 0.6, `lum_hist_corr` ≥ 0.8)
+are never loosened; the 15-scene manifest passed 15/15 on v1.2.3-pre-alpha. That Theia↔Hyperion
+manifest parity is separate from Cycles reference comparisons: Cycles references must be rendered
+with **Blender 5.4 Alpha or newer** (never 5.3 or earlier), and the post-bump/terminator Cycles
+re-sweep (`hyp4`) has **not** been run since the v1.2.3 transport changes, so pre-v1.2.3 Cycles
+numbers are historical only (`PLAN.md`).
+
+To check a change for Vulkan validation and log warnings, run Harmonia's
+`Harmonia/tools/check_vulkan_validation.py`. Its default gate is **60 runs** (15 manifest scenes
+× 2 renderers × plain and `--glare`), with validation layers on; it fails on any Vulkan validation
+message and on app-level `][WARNING`/`][ERROR` tags (60/60 clean on v1.2.3-pre-alpha).
+
+### Light-path AOV
+
+With `--output <stem>.exr` and `--aov` (off by default), the capture also writes `<stem>_aov.exr`:
+one multilayer EXR with 27 float RGB channels — `Combined` (the raw beauty) plus eight Cycles-style
+buckets (`DiffDir`, `DiffInd`, `GlossDir`, `GlossInd`, `TransDir`, `TransInd`, `Env`, `Emit`). The
+primary `<stem>.exr` is unchanged and the estimator is bit-identical with AOV on or off (gated by
+`AovLightPass_*` in Harmonia). The buckets are albedo-inclusive and sum to `Combined` per pixel:
+
+- Pass weights are per-channel `float3` ratios `wD` and `wG` from `evalBSDFPassWeights` (masked
+  `evalBSDF` ratios in `Harmonia/shaders/bsdf.slang`), carried from the depth-0 continuation; the
+  transmission share is `wT = 1 - wD - wG` (`Harmonia/shaders/aov_types.slang`).
+- NEE contributions at `depth == 0` split into `direct` with that direction's weights; deeper NEE
+  splits into `indirect` with the carried path weights (`aovAccumNeeContribution`).
+- Light-source hits (analytic rect panels, emissive surfaces, environment tails reached by
+  continuation rays) follow Cycles' light-pass rule (`aovAccumLightHitW` / `aovAccumEmissionW`):
+  **direct when no surface intervenes** between the camera-visible surface and the light (`depth <= 1`
+  at the hit), `indirect` otherwise. Camera-ray misses to the sky go to `environment` and camera-ray
+  emitter/panel hits to `emit`.
+
+Full semantics and scope boundaries: Harmonia's
+[LIGHT_PATH_AOV_DESIGN.md](https://github.com/McNopper/Harmonia/blob/main/LIGHT_PATH_AOV_DESIGN.md).
 
 ### Sequence capture of an animated scene
 
@@ -696,20 +754,27 @@ All suites use Google Test and need a GPU except the unit suite. Every test is r
 `RUN_SERIAL`, so `ctest -j` cannot parallelize them.
 
 ```powershell
-cd build; ctest --output-on-failure     # or: ctest --preset win (all tests, incl. slow SMS/photon fixtures)
-ctest -E "Sms|Photon" --output-on-failure   # release selection
+ctest --test-dir build --output-on-failure   # all registered tests (runs slow Sms/Photon fixtures too!)
+ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (24 entries on v1.2.3-pre-alpha)
+build/tests/hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*   # 5/5 SamplingPlan tests directly
 ```
 
-The slow SMS/photon fixture families are not executed for releases (owner policy 2026-12-19);
-they are on-demand only. The release gate is `ctest -E "Sms|Photon"` plus the two CPU-only
-`SamplingPlan.Photon*` unit tests in `hyperion_unit_tests` (whose names match the `Photon`
-filter); OpenPBR conformance of the shared BSDF runs in Harmonia's GPU suites.
+The slow `Sms`/`Photon` fixture families are **on demand only** (bug investigation or explicit owner
+request; owner policy 2026-12-19) and **never a release gate**; they are not executed for releases or
+default verification. The non-long verification selection on v1.2.3-pre-alpha is:
+
+- `ctest -E "Sms|Photon"` — **24/24 ctest entries** pass (includes `test_tidy`, `test_arch` and the 3
+  `SamplingPlan` tests without `Photon` in their name); plus
+- `SamplingPlan` run directly (`hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*`) — **5/5**
+  pass, adding the 2 pure-CPU `SamplingPlan.Photon*` tests that the `Photon` name filter excludes;
+- together **26 unique non-long tests, 0 failures** (validation layers on). OpenPBR conformance of
+  the shared BSDF runs on GPU in Harmonia's real-shader suites.
 
 | Executable | Sources | Covers |
 |------------|---------|--------|
 | `hyperion_unit_tests` | `tests/unit/test_sampling_plan.cpp` | The sample-count plan. Shared BSDF OpenPBR conformance runs on GPU in Harmonia's `harmonia_component_tests` (`OpenPbrConf_*`, `BsdfSamplerConsistency_*`, `AovLightPass_*`, `BumpTerminatorFixture.*`). |
 | `hyperion_module_tests` | `tests/module/` | Scene build (BLAS and TLAS for meshes, spheres and instances), animated TLAS refit, shader-binding-table compliance, frame sampling (the ray-generation shader writes only the current frame; the shared accumulation is the only history owner), the manifold-sampling scene reader and its end-to-end fixtures. |
-| `hyperion_integration_tests` | `tests/integration/` | A start-up smoke test, a Cornell-box render that must be non-black, and the capture sampling contract (sample budget, reproducibility per seed, refusal of a multi-sample capture without accumulation). |
+| `hyperion_integration_tests` | `tests/integration/` | A start-up smoke test, a Cornell-box render that must be non-black, capture distance-haze checks (`test_capture_haze.cpp`), and the capture sampling contract (sample budget, reproducibility per seed, refusal of a multi-sample capture without accumulation). |
 | `hyperion_diag` | `tests/diag/test_sdl_vulkan_init.cpp` | Not a test: a stand-alone program that initializes the Vulkan loader, SDL3, a hidden window, a Vulkan instance and a surface, and enumerates the physical devices, printing a `DIAG:` line for every step (`all steps passed` at the end). It locates a start-up crash without the renderer. |
 
 A single test can be run directly, for example
@@ -728,8 +793,10 @@ the sources; `ctest -L analysis` runs them alone.
 | Formatting | `cmake --build build --target format-check` | clang-format differences (`format` applies them). |
 
 The CMake targets `verify` (build and test) and `verify-full` (verify, `format-check`, `tidy`
-and `cppcheck`) run the checks together. `cppcheck-strict` and `cppcheck-xml` are the exhaustive
-and the machine-readable cppcheck profiles.
+and `cppcheck`) run the checks together. Both invoke **unfiltered `ctest`**, so they execute the
+on-demand `Sms`/`Photon` fixtures too; for the non-long release selection run `ctest -E "Sms|Photon"`
+plus `SamplingPlan` directly and run `format-check`, `tidy` and `cppcheck` as separate targets.
+`cppcheck-strict` and `cppcheck-xml` are the exhaustive and the machine-readable cppcheck profiles.
 
 Two further configurations exist for Clang and GCC builds only:
 
@@ -764,8 +831,9 @@ is pushed.
 - Code shared by both renderers belongs in Harmonia. Hyperion never depends on Theia; an include
   of a `theia/` path is an architecture violation.
 - Builds are warning-clean: a compiler warning fails the build (`/W4 /WX` with clang-cl,
-  `-Wall -Wextra -Werror -Wpedantic` with Clang and GCC). A Vulkan validation message is a
-  defect.
+  `-Wall -Wextra -Werror -Wpedantic` with Clang and GCC). Validation layers
+  (`VK_LAYER_KHRONOS_validation`) stay on for every test, capture and gate; a Vulkan validation
+  message (VUID) is a defect.
 - Vulkan usage is GPU-driven and cross-vendor: the latest stable Vulkan with core and `KHR`/`EXT`
   extensions only, no `VK_NV_*`, `VK_AMD_*` or `VK_INTEL_*` extension, and no fallback path
   around a missing capability.
@@ -774,8 +842,13 @@ is pushed.
 - One GPU job at a time: renders, gallery generation and comparison runs do not overlap, and
   test suites of different repositories are not run concurrently.
 - Changes are committed in the repository they belong to and are pushed only on request. The
-  release order follows the dependency direction: slang-math, Aether, Harmonia, Hyperion; the
-  Harmonia and Aether pins in `CMakeLists.txt` move in the release commit.
+  release order follows the dependency direction: slang-math, Aether, Harmonia, then Hyperion
+  and Theia; the Harmonia and Aether `FetchContent` `GIT_TAG` pins and project version move in
+  the release commit. Tags are annotated and pushed with their commits. GitHub Releases are
+  published as prereleases only after hosted `Build` CI passes on both `windows-latest` and
+  `ubuntu-26.04` on the exact release commit (`.github/workflows/build.yml` triggers on pushes
+  to `main`, not on tags). Pushed tags and local tags match (`git ls-remote --tags origin`
+  equals `git tag -l`).
 
 ---
 

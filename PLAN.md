@@ -8,31 +8,22 @@ and the release history. How the renderer works and how it is used is in [README
 
 ## Status
 
-Hyperion's published release is v1.2.0-pre-alpha (2026-12-18), which consumes the shared BSDF
-fix chain of Harmonia v1.2.0-pre-alpha; v1.2.1-pre-alpha (2026-12-19) is being cut with the
-reported regression fixes (see the release notes). The `v1.0.0-pre-alpha` tags remain as the
-earlier backup and are not moved. Exact textured/coated-glass to bulk-volume caustic sampling
-remains open. The opt-in photon implementation is consolidated on
-Hyperion main, but remains experimental and off by default because it has not met adoption criteria.
-Detached baseline/debug worktrees have been removed after archiving their evidence; the paused
-textured-NEE stash in Harmonia is unchanged.
+Hyperion's current released version is **v1.2.3-pre-alpha** (2026-12-26; tag `v1.2.3-pre-alpha`
+on release commit `0036144`; project version `1.2.3`), consuming **Aether and Harmonia
+v1.2.3-pre-alpha** (`FetchContent` `GIT_TAG` pins in the release commit; slang-math
+`v1.0.0-pre-alpha` via Harmonia). Tag `v1.0.0-pre-alpha` remains an earlier backup tag and is not
+moved. Local commits on `main` after `0036144` are not part of the `v1.2.3-pre-alpha` tag.
 
-The 15-scene Theia/Hyperion manifest passes 14 of 15 with unchanged limits: `shaderball_transmission`
-fails Rel-MSE with 286.19 against 250, the variance of the sun seen through rough glass, recorded and
-not waived. Both 30-scene README galleries and the four Shader Playground views are regenerated for
-v1.2.1-pre-alpha, on the fixed renderer and the source-faithful four-view data (rendered
-sequentially). The release is a prerelease: the remaining official-scene alignment limits are not
-waived by those results.
+The 15-scene Theia/Hyperion manifest passes **15/15** with unchanged limits (`mean_diff` ≤ 120,
+Rel-MSE ≤ 250, SSIM ≥ 0.6, `lum_hist_corr` ≥ 0.8; 320×240, Hyperion 256 spp, Theia 256 frames), and
+all **36 README screenshots** (30 gallery + 4 Playground + 2 static Bistro views) are regenerated
+at 1280×720 and 64 samples per pixel with validation layers on. The release is a prerelease:
+official Shader Playground and Cycles alignment is not claimed complete, and Cycles `hyp4` has not
+been run after the v1.2.3 transport changes.
 
-The v1.2.1-pre-alpha regression content: the shared presence gate rolls once per (surface point,
-sample) (`rng.slang::presenceRoll`) so one cutout decision applies to the camera and every traced
-ray; the four-view scene package needed no data migration (its length values are verbatim the Adobe
-`.mtlx` authoring; only `dragon_teapot` and `openpbr_advanced` carried old metre-contract
-`transmission_depth` values, now migrated); and the Theia-side playground glitches — the "objects
-partly not visible" veil class — are fixed at their root (a duplicated `GpuMaterial` struct in
-Theia's task shader lagged the shared definition by 5 fields, mis-striding every material read and
-routing nearly the whole scene into the depth-write-off transparent pass). No official-image
-agreement is inferred from any of it.
+Exact textured/coated-glass to bulk-volume caustic sampling remains open. The opt-in photon
+implementation and `--sms-volume` are consolidated on `main` but remain experimental and off by
+default because they have not met adoption criteria (see Known limitations).
 
 ## Known limitations
 
@@ -40,10 +31,10 @@ agreement is inferred from any of it.
 |------------|--------|
 | Specular manifold sampling covers two cases | It is verified for a planar mirror and for closed, untextured, uncoated smooth glass whose interior is a pure absorber. Ordinary path tracing handles everything else: scattering media, dispersion, rough or textured/coated specular surfaces, chains with more than one specular vertex, and receivers that follow a diffuse bounce. Bulk-subsurface receivers are explicitly outside `smsOpaqueReceiver`. On the Shader Playground MeetMAT view, SMS local and off are bit-identical; extending it to the jar requires textured/coated casters and an unbiased volumetric suffix, not a classifier relaxation. Reservoir reuse does not exist in Hyperion. |
 | Experimental volume photons | `--photon-mode volume` is a static-scene vertical slice with resumable medium paths and deterministic storage. Environment, point/spot/rect/directional, constant-emissive and textured-emissive sources share explicit selection PDFs on supported fixtures. Unsupported range/sky/coated/textured-sphere/ellipsoid and nested, texture-varying or overlapping source-media cases, and animated/sequence captures, fail explicitly. The assembled MeetMAT smoke completes after per-sample TLAS source-medium classification; sources with multiple containing media still fail explicitly. Separate RT pipelines restore bit-exact photon-off output. Hollow-shell split and textured-furnace controls show equal-time improvement, but shell-free and official-scene acceptance remain open. The measured evidence remains external under `post_prealpha_photon_slice`. |
-| Experimental single-volume SMS | `--sms-volume` adds an opt-in finite-emitter connection from the first captured scattering event through one refractive bulk exit. The non-grazing known-answer gate is nonzero, three-seed direct residuals shrink through 16,384 samples, and default-off output is bit-identical. Equal-time quality is mixed and SMS is slower, so it is not adopted or enabled by default. Index-matched/environment paths, additional interfaces, textured/coated casters and Theia remain outside the supported domain. Independent review findings are closed and the fixed-tree suite passes 102/102, but the separate small-emitter control remains bit-identical to PT through 4096 samples and is slower, so no domain extension is justified. Evidence is external under `volumetric_mnee_single` and `volumetric_mnee_small`. |
+| Experimental single-volume SMS | `--sms-volume` adds an opt-in finite-emitter connection from the first captured scattering event through one refractive bulk exit. The non-grazing known-answer gate is nonzero, three-seed direct residuals shrink through 16,384 samples, and default-off output is bit-identical. Equal-time quality is mixed and SMS is slower, so it is not adopted or enabled by default. Index-matched/environment paths, additional interfaces, textured/coated casters and Theia remain outside the supported domain. Independent review findings are closed but the separate small-emitter control remains bit-identical to PT through 4096 samples and is slower, so no domain extension is justified. Evidence is external under `volumetric_mnee_single` and `volumetric_mnee_small`. |
 | Cross-mode captures agree only up to noise | Two captures of the same animation time made by different routes (an output frame of `--sequence-frames`, and a single capture with `--frame`) use different sample indices, so their pixels differ at noise level. Repeating the same route reproduces the pixels exactly. |
 | Distance haze is a sky-blend model | The in-scattered light of a `[haze]` scene is the environment map blurred to six degrees, the sun disc included. A sun disc with a physical radiance would make everything white in its direction where haze is present. The maps in use have their sun disc clipped, so the model is right for them (Harmonia's `PLAN.md` has the number). |
-| Cycles OpenPBR raw-parity SSIM gate is not met | Against the Blender 5.4 f93 OpenPBR reference (meetmat, 320×180/256spp/seed 305419896/depth 12), raw SSIM is 0.496163 vs the 0.6 gate; `mean_diff`/`rel_mse`/`lum_hist_corr` pass, SSIM alone fails. The dominant defect is a concave nook at ~0.36× Cycles (env-driven first bounce; estimator proven unbiased — a model/geometry difference on the `nook→adjacent→window→env` path), plus a jar at ~0.68×. Separately, two renders of the same signal at 256spp score SSIM 0.5758 against each other (Monte-Carlo noise floor, single-seed-pair estimate), so a fixed 256spp reference caps a correct shader near 0.57 — the 0.6 threshold needs calibration against that floor. Full evidence + plan: the external `SESSION_HANDOFF_20261203.md` and `PARITY_SPECULAR_CLOSURE_AND_NOISE_CEILING_20261203.md`. |
+| Cycles OpenPBR raw-parity SSIM gate (historical pre-v1.2.3 measurement) | Pre-v1.2.3 measurement against the Blender 5.4 f93 OpenPBR reference (predates v1.2.3 bump/terminator and AOV changes; not re-run by `hyp4` yet) (meetmat, 320×180/256spp/seed 305419896/depth 12), raw SSIM is 0.496163 vs the 0.6 gate; `mean_diff`/`rel_mse`/`lum_hist_corr` pass, SSIM alone fails. The dominant defect is a concave nook at ~0.36× Cycles (env-driven first bounce; estimator proven unbiased — a model/geometry difference on the `nook→adjacent→window→env` path), plus a jar at ~0.68×. Separately, two renders of the same signal at 256spp score SSIM 0.5758 against each other (Monte-Carlo noise floor, single-seed-pair estimate), so a fixed 256spp reference caps a correct shader near 0.57 — the 0.6 threshold needs calibration against that floor. Full evidence + plan: the external `SESSION_HANDOFF_20261203.md` and `PARITY_SPECULAR_CLOSURE_AND_NOISE_CEILING_20261203.md`. |
 
 ## What follows next
 
@@ -84,6 +75,8 @@ Hyperion's order is:
    Hyperion suite and Vulkan validation, and compare Theia against the resulting EXR. The current
    native SSIM/MAE baseline and parity failures are recorded in Harmonia's `PLAN.md`; no screenshot
    metric is accepted as a substitute for an energy or sampling oracle.
+
+> Historical investigation log below (December 2026): inline AOV/lobe classifications and nook/jar ratios predate v1.2.3 per-channel pass weights and per-closure `M_c`; current Cycles parity awaits `hyp4` (see Open verification items below).
 
 Separately, the **OpenPBR Cycles-parity thread** (aligning Hyperion's raw OpenPBR output to the
 Blender 5.4 f93 reference) is active and tracked in `SESSION_HANDOFF_20261203.md`. Its order is:
@@ -183,24 +176,37 @@ by one to 0.2 % of the luminance in the mover's trail.
 A change is done when the test suites pass, a representative headless render runs without a
 validation message, and the build is warning-clean.
 
-A release additionally needs:
+A release additionally needs (validation layers on; owner policy 2026-12-19 — slow `Sms`/`Photon`
+families are on demand only and never a release gate, so do not use unfiltered `ctest`, `verify`
+or `verify-full` for the release test run because they invoke unfiltered `ctest`):
 
-- `verify-full`: build, test suites, `format-check`, clang-tidy and cppcheck.
+- The non-long test selection: `ctest -E "Sms|Photon"` plus `SamplingPlan` run directly
+  (`hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*`; on v1.2.3-pre-alpha 24/24 + 5/5 = 26
+  unique non-long tests after accounting for the 3 overlapping `SamplingPlan` tests).
+- Static checks run as targets without unfiltered `ctest`: `format-check`, `tidy` and `cppcheck`
+  targets plus the CI lint legs (including `ruff`, `bandit`, `actionlint`, `yamllint`).
 - The parity comparison over Harmonia's scene manifest
-  (`Harmonia/tools/render_and_validate.py` with `Harmonia/tools/validation_manifest.toml`).
-- A Vulkan validation run over the full 30-scene gallery (`Harmonia/tools/check_vulkan_validation.py`).
-- Regenerated screenshots for the README gallery at 1280×720 with 64 samples per pixel; they
-  must be byte-identical to the tracked ones when nothing in the rendering path changed.
+  (`Harmonia/tools/render_and_validate.py` with `Harmonia/tools/validation_manifest.toml`,
+  15/15 at unchanged limits).
+- Vulkan validation: `Harmonia/tools/check_vulkan_validation.py` default gate (60 runs = 15
+  manifest scenes × 2 renderers × plain and glare, zero validation and zero `][WARNING`/`][ERROR`
+  tags) and zero Vulkan validation lines across gallery captures with validation on.
+- Regenerated screenshots for the README gallery at 1280×720 with 64 samples per pixel (all 36
+  README PNGs including the 4 Playground views and 2 static Bistro views); they must be
+  byte-identical to the tracked ones when nothing in the rendering path changed.
 
 Before a release push, reproduce the CI build and lint legs locally on Windows and Linux
 (WSL is the local Linux path); a Windows-only result does not prove the Linux CI leg. Fix any
 failure locally before pushing rather than using CI as the first build check.
 
-The release order follows the dependency direction: slang-math, Aether, Harmonia, Hyperion. The
-Aether and Harmonia pins in `CMakeLists.txt` move in the release commit, and only in a
-coordinated release of the family. Work is committed in the repository it belongs to; a push
-happens only on request. Tags are pushed together with the commits, so
-`git ls-remote --tags origin` equals `git tag -l`.
+The release order follows the dependency direction: slang-math, Aether, Harmonia, then Hyperion
+and Theia. The Aether and Harmonia `FetchContent` `GIT_TAG` pins and project version in
+`CMakeLists.txt` move in the release commit, and only in a coordinated release of the family.
+Work is committed in the repository it belongs to; a push happens only on request. Annotated tags
+are pushed together with the release commits, so `git ls-remote --tags origin` matches
+`git tag -l`. GitHub Releases are published as **prereleases only after hosted `Build` CI passes
+on both `windows-latest` and `ubuntu-26.04` on the exact release commit** (`.github/workflows/build.yml`
+triggers on pushes to `main`, not on tags).
 
 ## Release history
 

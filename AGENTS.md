@@ -11,7 +11,8 @@ Hyperion is the offline path tracer and the reference renderer of a five-reposit
 is aligned to. Summary: [README.md, Architecture](README.md#architecture).
 
 - Code that both renderers use unchanged lives in Harmonia: the OpenPBR BSDF
-  (`Harmonia/shaders/bsdf_shared.slang`), the surface estimator
+  (`Harmonia/shaders/bsdf.slang` entry points, re-exporting `Harmonia/shaders/bsdf_shared.slang`
+  layer and bump/terminator primitives), the surface estimator
   (`Harmonia/shaders/path_integrator.slang`), the medium-walk mathematics
   (`Harmonia/shaders/medium_walk.slang`) and the application host `harmonia::app::App`.
 - Hyperion contributes the ray-tracing shaders in `shaders/`, its GPU scene layout in
@@ -31,37 +32,29 @@ build/hyperion.exe --scene dragon_teapot --spp 256 --output ref.exr   # clean re
 build/hyperion.exe shaderball_base                                     # interactive window
 ```
 
-| Flag | Default | Meaning |
-|------|---------|---------|
-| `--spp <n>` | the scene's `samples_per_pixel`, else 4 | Samples per pixel. A capture accumulates N single-sample frames. |
-| `--depth <n>` | the scene's `max_depth`, else 8 | Maximum number of surface interactions per path. |
-| `--sms-mode <off\|local>` | `local` | `off` renders with ordinary path tracing only, without specular manifold sampling (the reference mode for manifold-sampling comparisons). |
-| `--sms-volume` | off | Experimental finite-emitter single-volume refractive-exit SMS; requires local SMS and photons off. Environment/unsupported paths remain PT-owned; equal-time adoption is not established. |
-| `--photon-mode <off\|volume>` | `off` | `volume` enables the static progressive volume-photon slice for environment, analytic, constant-emissive and textured-emissive sources; unsupported emitters and animated/sequence captures fail. |
-| `--photon-count <n>` | `4096` | Light paths per photon iteration; counts above `--photon-capacity` fail. |
-| `--photon-radius-scale <f>` | `0.05` | Initial gather radius divided by the static scene bounding-sphere radius. |
-| `--photon-camera-batch <n>` | `1` | Camera samples/pixel per photon map; must divide `--spp` in captures, with radius progress advancing by N. |
-| `--photon-radius-exponent <f>` | `0.25` | Positive radius-decay exponent; `1 / 12` evaluates the published volppm-style schedule. |
-| `--photon-camera-scatter-target <n>` | `0` | Camera volume-collision ordinal for the unique photon gather. |
-| `--photon-capacity <n>` | `65536` | Nonzero power-of-two record capacity; count overflow and storage overflow fail. |
+Key flag rules (full table of `--spp`, `--depth`, `--sms-*`, `--photon-*` and shared flags:
+[Command-line flags](README.md#command-line-flags)):
 
-Every other flag is parsed by Harmonia; the list is in
-[README.md, Command-line flags](README.md#command-line-flags). There is no `--offscreen` flag:
-`--output` selects headless mode. Shaders are loaded from the shader directory compiled into the
-executable (`HYPERION_SHADER_DIR`), never from the working directory.
+- `--output` selects headless capture (no `--offscreen` flag). `--spp N` is **N total samples** per
+  pixel (default 1-sample dispatches accumulated over N frames; default `--spp` is scene
+  `samples_per_pixel`, else 4); interactive traces 1 sample per dispatch progressively. `--depth`
+  defaults to scene `max_depth`, else 8.
+- `--sms-mode off` is the plain-PT reference for SMS comparisons; `--sms-volume` and
+  `--photon-mode volume` are experimental and off/not adopted as default reference paths.
+- Shared flags come from Harmonia: `--glare` affects only a capture's PNG, never its EXR, and
+  `--no-postfx` turns off denoiser and glare; `--aov` writes `<stem>_aov.exr` alongside the raw EXR.
+- Shaders are loaded from the compiled-in `HYPERION_SHADER_DIR`, never from the working directory.
 
 ## Gotchas
 
-- **Blender for any Cycles/Blender reference work is 5.4 Alpha or newer — never 5.3 or earlier.** The f93
-  reference EXR and every Blender-side comparison (Cycles AOV exports, the meetMAT AOV export script,
-  the adapt-and-render script) run on a 5.4-alpha build under `C:\Temp\Pathtracing\blender-5.4.0-alpha+…`;
-  `C:\Temp\Pathtracing\work\blender54\blender_runtime.json` records the active one. Do **not** use the
-  system `C:\Program Files\Blender Foundation\Blender 5.3` (or any 5.3-or-earlier build) anywhere in the
-  parity workflow — it silently changes the reference. If a tool resolves to a 5.3-or-earlier Blender,
-  stop and switch to a 5.4-alpha+ build.
-- Assets are read from the Aether checkout that CMake resolved: `build/_deps/aether-src/` by
-  default, otherwise the directory given to `FETCHCONTENT_SOURCE_DIR_AETHER`. An edit in another
-  Aether working tree does not change a render.
+- **Blender for any Cycles/Blender reference work is 5.4 Alpha or newer — never 5.3 or earlier.**
+  Every Blender-side step (reference EXR, Cycles AOV exports, adapt-and-render) runs on the active
+  5.4-alpha+ build recorded in `C:\Temp\Pathtracing\work\blender54\blender_runtime.json`, never
+  system Blender 5.3. If a tool resolves to 5.3 or earlier, stop and switch builds. Cycles `hyp4`
+  has not been run after v1.2.3 — pre-v1.2.3 Cycles numbers are historical only
+  ([Producing a reference render](README.md#producing-a-reference-render)).
+- Assets come from the Aether checkout CMake resolved (`build/_deps/aether-src/` or
+  `FETCHCONTENT_SOURCE_DIR_AETHER`), never another working tree ([Scenes](README.md#scenes)).
 - A scene needs a camera placement (translation and rotation, inline or through a preset). The
   scene loader rejects a scene without one and has no default view.
 - OBJ faces must be wound outward. Emissive-triangle normals derive from the winding, so an
@@ -76,8 +69,8 @@ executable (`HYPERION_SHADER_DIR`), never from the working directory.
   carries the distance to the primary surface for it (`primaryT` in `shaders/common.slang`).
   Shadow and secondary rays do not pass through the medium. Theia applies the same module, so
   the haze is compared like every estimator change.
-- With `--glare` the PNG of a capture carries Harmonia's lens glare and the EXR does not. A
-  reference render is an EXR and is never affected by it.
+- With `--glare` the PNG of a capture carries Harmonia's lens glare and the EXR does not; `--no-postfx`
+  disables both glare and denoiser. A reference render is an EXR and is never affected by either.
 
 ## Test scenes
 
@@ -90,20 +83,28 @@ reserved for gallery renders. Table: [README.md, Test scenes](README.md#test-sce
 ```powershell
 cmake --preset win              # or the explicit configure in README.md, Building
 cmake --build --preset win
-ctest --preset win              # or: cd build; ctest --output-on-failure
+cd build; ctest -E "Sms|Photon" --output-on-failure   # non-long selection
 ```
 
-- `ctest -LE analysis` runs the test suites only. `ctest -L analysis` runs the source checks:
-  clang-tidy, the architecture contract and the dead-code check.
-- All tests are serialized, and GPU jobs never overlap: one render or one test suite at a time.
-- Before a push: a warning-clean build, the test suites, a representative render without
-  validation messages, and for a lint-affecting change the lint commands of the continuous
-  integration.
+- **Owner test policy (2026-12-19).** The slow `Sms`/`Photon` families are **on demand only** (bug
+  investigation or owner request) and **never a release gate**. The non-long selection on
+  v1.2.3-pre-alpha is `ctest -E "Sms|Photon"` (24/24 entries) plus `SamplingPlan` run directly
+  (5/5; 2 `SamplingPlan.Photon*` tests are excluded by the ctest filter) = **26 unique non-long
+  tests**. Plain `ctest` and `verify`/`verify-full` run unfiltered `ctest` and include slow tests.
+  Details: [Test suites](README.md#test-suites).
+- **Validation stays on.** `VK_LAYER_KHRONOS_validation` is on by default; `--no-validation` is
+  interactive-only and never used in tests, captures or gates. A VUID is a defect to fix.
+- `ctest -LE analysis` runs the test suites only; `ctest -L analysis` runs the source checks
+  ([Static analysis](README.md#static-analysis)). All tests are `RUN_SERIAL`, and **one GPU job
+  at a time**: never overlap two test suites, renders, or repositories.
+- Before a push: a warning-clean build, the non-long tests, a representative render without
+  validation messages, and for a lint-affecting change the CI lint commands.
 
 ## Conventions
 
 - The estimator is unbiased: no clamp, special case or scene-specific behavior in the render
-  path.
+  path. Denoiser and lens glare are presentation stages (off on capture by default, never
+  converging); `[haze]` distance haze is scene transport, not postfx.
 - The shared accumulation pass is the only owner of the frame history. The ray-generation
   shader writes the current dispatch only.
 - Defects are fixed in the code that owns them. A tolerance is never loosened to pass a test.
@@ -123,11 +124,15 @@ ctest --preset win              # or: cd build; ctest --output-on-failure
 - The ray-tracing pipeline is created by Harmonia (`Harmonia/src/harmonia/renderer/Pipeline.cpp`)
   with four hit groups in a fixed order: triangle radiance, triangle shadow, sphere radiance,
   sphere shadow. Only the shadow hit groups carry an any-hit shader.
+- Shared BSDF calls forward unperturbed `meshNormal` and `geoNormal` to
+  `evalBSDF`/`pdfBSDF`/`sampleBSDF` (per-lobe Cycles fd544 `M_c` inside the BSDF; `pdfBSDF` exact
+  proposal pdf; zero `meshNormal` default = bit-identical legacy BSDF). Never multiply an outer
+  Chiang/terminator scalar after MIS.
 - The manifold-sampling sampler is shared: `shaders/sms_sample.slang` includes
   `Harmonia/shaders/sms_compute.slang`, and the path classifier is
   `Harmonia/shaders/sms_path.slang`. Hyperion holds only the payload and scene adapters; a second
   sampler must not be added. The first receiver after a specular prefix, the relative depth and
   the pure-absorber exit are classification rules that new consumers must preserve.
-- `ARCHITECTURE.md` is machine-checked. Its `arch` block and the diagram section between the
-  `check_arch` markers stay unchanged; only the prose around them is edited. Details:
-  [ARCHITECTURE.md](ARCHITECTURE.md).
+- `ARCHITECTURE.md` is machine-checked. Never hand-edit its `arch` block or the generated diagrams
+  between the `check_arch` markers; change the contract only deliberately and regenerate diagrams
+  with `--diagram`. Details: [ARCHITECTURE.md](ARCHITECTURE.md).
