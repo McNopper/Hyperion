@@ -47,16 +47,13 @@ agreement is inferred from any of it.
 
 ## What follows next
 
-**Program order (2026-12-20, dependency-resorted):** the work converges on a patch release
-(v1.2.2-pre-alpha) and then pauses. Release slice, dependency order: (R1) the jar measurement/
-fix on the flag-derived matched comparison (in flight), (R2) the reference re-pin (the
-faithful export — owner's explicit word pending; the visibility contract directs it), (R3)
-the `test_light_path_aov.cpp` rewrite, (R4) the vendored `check_arch.py` update, (R5) Theia's
-per-frame skinned/morphed bounds, then (R6) the release cut. The calibration chain (view
-transform -> SSIM thresholds -> official-scene alignment) and the larger features follow
-post-release in dependency order — view-transform calibration must precede any threshold or
-official-alignment numbers because a transform change moves every image. Full ledger:
-external `AOV_NOOK_LOCALIZATION_20261218.md` section 33.
+**Program order after v1.2.3-pre-alpha (updated 2026-12-27):** v1.2.2-pre-alpha and
+v1.2.3-pre-alpha are released; the v1.2.2/v1.2.3 release slices are closed. Feature work
+below keeps the 2026-12-20 dependency order (the jar/view-transform calibration chain and
+the larger features follow the active transport work, and view-transform calibration
+must precede any threshold or official-alignment numbers because a transform change moves
+every image). Historical 2026-12-20 release-slice ledger (R1-R6): external
+`AOV_NOOK_LOCALIZATION_20261218.md` section 33.
 
 The immediate work is the shared Shader Playground transport plan in Harmonia's `PLAN.md`.
 Hyperion's order is:
@@ -147,11 +144,19 @@ Out of scope: multi-node and multi-GPU rendering. Hyperion runs on one local GPU
 infrastructure exists or is planned, and the idea is revisited only if a multi-GPU setup is
 adopted.
 
+**Open verification items after v1.2.3-pre-alpha (2026-12-27):**
+
+| Item | Trigger / policy | What to run and acceptance |
+|------|------------------|----------------------------|
+| Post-bump Cycles OpenPBR re-sweep (`hyp4`) | Open — not run yet on the v1.2.3 transport | Render Hyperion against **Blender 5.4-alpha** (never 5.3 or earlier) on the four Shader Playground views and official OpenPBR scenes (jar, MeetMAT, Scotch-tape checks included) into scene-referred EXRs after v1.2.3's per-closure bump/terminator and per-channel AOV changes. Cycles comparison numbers in this file predate v1.2.3 and are historical only. Acceptance: recorded `hyp4` metrics per scene/AOV, updated Known limitations rows, and any SSIM noise-floor recalibration recorded as a calibration study (never lower limits by eye). Shared roadmap entry: Harmonia `PLAN.md` section 3 |
+| SMS/photon full-class run | On demand only (owner policy 2026-12-19) — never a release gate | Only on bug investigation in SMS/photon code or explicit owner request: run `ctest` unfiltered (or `Sms`/`Photon`-selected) with validation layers on to completion and record entry/skip/fail counts and runtime. Release class (24/24 `ctest -E "Sms\|Photon"` entries plus 2 photon-budget `SamplingPlan` tests = 26 unique non-long tests) is already green on v1.2.3-pre-alpha |
+| Local WSL Linux build (one-time local environment follow-up) | Open locally; hosted `ubuntu-26.04` CI already `success` on v1.2.3-pre-alpha commit `0036144` | Run one foreground WSL session at a time with exact CI Linux configure flags and `--parallel 1`, after confirming no orphaned `ninja`/`slangc` processes from earlier sessions remain (prior local attempts OOM'd `slangc` from overlapping compiles in the 15 GiB WSL VM). Acceptance: `cmake --build` exits 0 with no first-party warnings; delete this row once recorded green |
+
 ## Numbers a change must not regress
 
 | Measurement | Value | What it measures |
 |-------------|-------|------------------|
-| Test suites (release class) | 24/24 ctest entries pass (`ctest -E "Sms|Photon"`, includes `test_tidy` and `test_arch`) plus 5/5 `SamplingPlan` unit tests run directly (26 unique non-long tests, 0 fail); slow SMS/photon families on demand only per owner policy 2026-12-19; stale C++ mirror `test_bsdf.cpp` retired in favour of Harmonia's GPU real-shader BSDF suites | Measured 2026-12-26 on the integration working tree (not all historical unit cases, which retired with the C++ mirror) |
+| Test suites (release class) | 24/24 ctest entries pass (`ctest -E "Sms\|Photon"`, includes `test_tidy` and `test_arch`) plus 5/5 `SamplingPlan` unit tests run directly (26 unique non-long tests, 0 fail); slow SMS/photon families on demand only per owner policy 2026-12-19; stale C++ mirror `test_bsdf.cpp` retired in favour of Harmonia's GPU real-shader BSDF suites | Measured 2026-12-26 on v1.2.3-pre-alpha (not all historical unit cases, which retired with the C++ mirror) |
 | Parity comparison | 15 of 15 scenes pass: `mean_diff` ≤ 120, Rel-MSE ≤ 250, SSIM ≥ 0.6, luminance-histogram correlation ≥ 0.8 (320×240; Hyperion 256 samples per pixel, Theia 256 frames) | Agreement between Theia and the Hyperion reference under Harmonia's thresholds; these thresholds belong to this budget |
 | Gallery | 30 gallery scenes rendered at 1280×720 with 64 samples per pixel; repeat captures are byte-identical on samples (verified `cornell_classic` and `shaderball_specular`). Byte-identical to tracked PNGs is expected only when the rendering path is unchanged since those PNGs were captured | Capture reproducibility; all 36 README PNGs (incl. 4 Playground and 2 Bistro) regenerated 2026-12-26 |
 | Vulkan validation over the full gallery | 60 of 60 runs without a validation message or application warning | Valid Vulkan usage on every scene |
