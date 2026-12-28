@@ -147,9 +147,9 @@ regenerated, and Theia is then updated to match.
 ### Host and renderer
 
 Hyperion consumes Aether and Harmonia through CMake `FetchContent`, pinned to release tags in
-`CMakeLists.txt`. The current released version is **`v1.2.3-pre-alpha`**
-(`project(hyperion VERSION 1.2.3)`); its release commit pins Aether and Harmonia `GIT_TAG` to
-`v1.2.3-pre-alpha` (slang-math `v1.0.0-pre-alpha` via Harmonia; GoogleTest `v1.15.2`). The
+`CMakeLists.txt`. The current released version is **`v1.3.0-pre-alpha`**
+(`project(hyperion VERSION 1.3.0)`); its release commit pins Aether and Harmonia `GIT_TAG` to
+`v1.3.0-pre-alpha` (slang-math `v1.0.0-pre-alpha` via Harmonia; GoogleTest `v1.15.2`). The
 executable is a thin subclass of Harmonia's application host
 `harmonia::app::App`. The host owns the window, swapchain, HDR target, accumulation, tonemapping,
 presentation and scene loading; Hyperion plugs its renderer in through the
@@ -678,7 +678,7 @@ The comparison itself (rendering both renderers, computing the metrics, applying
 is done with Harmonia's tools and is described in the
 [Harmonia README](https://github.com/McNopper/Harmonia/blob/main/README.md#parity-methodology).
 The manifest thresholds (`mean_diff` ≤ 120, `rel_mse` ≤ 250, SSIM ≥ 0.6, `lum_hist_corr` ≥ 0.8)
-are never loosened; the 15-scene manifest passed 15/15 on v1.2.3-pre-alpha. That Theia↔Hyperion
+are never loosened; the 15-scene manifest passed 15/15 on v1.3.0-pre-alpha. That Theia↔Hyperion
 manifest parity is separate from Cycles reference comparisons: Cycles references must be rendered
 with **Blender 5.4 Alpha or newer** (never 5.3 or earlier), and the post-bump/terminator Cycles
 re-sweep (`hyp4`) has **not** been run since the v1.2.3 transport changes, so pre-v1.2.3 Cycles
@@ -687,7 +687,7 @@ numbers are historical only (`PLAN.md`).
 To check a change for Vulkan validation and log warnings, run Harmonia's
 `Harmonia/tools/check_vulkan_validation.py`. Its default gate is **60 runs** (15 manifest scenes
 × 2 renderers × plain and `--glare`), with validation layers on; it fails on any Vulkan validation
-message and on app-level `][WARNING`/`][ERROR` tags (60/60 clean on v1.2.3-pre-alpha).
+message and on app-level `][WARNING`/`][ERROR` tags (60/60 clean on v1.3.0-pre-alpha).
 
 ### Light-path AOV
 
@@ -755,13 +755,13 @@ All suites use Google Test and need a GPU except the unit suite. Every test is r
 
 ```powershell
 ctest --test-dir build --output-on-failure   # all registered tests (runs slow Sms/Photon fixtures too!)
-ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (24 entries on v1.2.3-pre-alpha)
+ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (24 entries on v1.3.0-pre-alpha)
 build/tests/hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*   # 5/5 SamplingPlan tests directly
 ```
 
 The slow `Sms`/`Photon` fixture families are **on demand only** (bug investigation or explicit owner
 request; owner policy 2026-12-19) and **never a release gate**; they are not executed for releases or
-default verification. The non-long verification selection on v1.2.3-pre-alpha is:
+default verification. The non-long verification selection on v1.3.0-pre-alpha is:
 
 - `ctest -E "Sms|Photon"` — **24/24 ctest entries** pass (includes `test_tidy`, `test_arch` and the 3
   `SamplingPlan` tests without `Photon` in their name); plus

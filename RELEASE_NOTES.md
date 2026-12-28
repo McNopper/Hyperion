@@ -1,3 +1,34 @@
+# Hyperion v1.3.0-pre-alpha (2026-12-28) - prerelease
+
+Minor prerelease consuming **Harmonia v1.3.0-pre-alpha** and **Aether v1.3.0-pre-alpha** (both
+`FetchContent` `GIT_TAG` pins bumped in the release commit; slang-math `v1.0.0-pre-alpha` via
+Harmonia). Project version is `1.3.0`. Inherits Harmonia's GPU memory reductions (static BLAS
+compaction, VMA budget-aware pool sizing, opt-in non-crash budget guards; level-0-only material
+textures in `--output` captures — Hyperion samples material textures at explicit LOD 0 only).
+Estimator behavior is unchanged; repeat captures of `cornell_classic` and `shaderball_specular`
+are byte-identical (measured below). Also includes documentation consolidation and roadmap updates. GitHub Release published as a prerelease only after
+hosted `Build` CI passes on Windows and Linux on the exact release commit.
+
+## Verification (local Windows, validation layers on)
+
+- Release non-long selection (owner policy 2026-12-19; slow `Sms`/`Photon` families on demand
+  only, never a release gate): `ctest -E "Sms|Photon"` **24/24 entries pass**
+  (43.1 s, exit 0; `test_tidy` and `test_arch` included), plus direct
+  `hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*` **5/5** → **26 unique non-long tests pass, 0 fail**
+  (the 2 `SamplingPlan.Photon*` tests added by the direct run; 3 `SamplingPlan` overlap).
+- 15-scene manifest parity against Theia with unchanged limits (120 / 250 / 0.6 / 0.8): **15/15 pass**
+  (max mean_diff 71.671, max Rel-MSE 34.6357, min SSIM 0.6987, min histogram 0.9407);
+  `shaderball_transmission` mean 43.336, Rel-MSE 29.7337, SSIM 0.879, histogram 0.9685.
+- Official check_vulkan_validation.py default gate: **60/60 runs clean** (0 Vulkan validation
+  warnings/errors and 0 app warnings/errors in those 60 runs).
+- README screenshots: 36/36 PNGs exit 0 and valid 1280x720 at 64 samples per pixel with validation layers on; **0 Vulkan validation lines, 0 app error lines, 0 unexpected warnings** (only 0 app warning lines); baseline comparison 0 metric flags, 0 structural errors. Repeat captures of
+  `cornell_classic` and `shaderball_specular`: byte-identical = `True` and
+  `True`. Visually inspected on contact montages.
+- Builds and static/lint: warning-free `cmake --build` (`0` warning lines); `clang-format` 22.1.3
+  CI-exact on src, include and tests, CMake `cppcheck` target, clean-export `ruff` and `bandit`,
+  `actionlint`, `yamllint -d relaxed` (LF copies) and `docs-refs --strict` all pass.
+- Local WSL Linux CI cross-check (clean index export, CI SDK `1.4.370.0` / Slang `2026.23.1`): build `rc=0` with 0 non-minizip warnings, `cppcheck` CI errors/warnings `0`/`0`, `ruff` CI exit `0`; family summary: all four WSL legs verified green (`hyp4` Cycles re-sweep not run; pre-v1.2.3 Cycles numbers remain historical.)
+
 # Hyperion v1.2.3-pre-alpha (2026-12-26) - prerelease
 
 Prerelease consuming **Harmonia v1.2.3-pre-alpha** and **Aether v1.2.3-pre-alpha** (both

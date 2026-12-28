@@ -8,11 +8,11 @@ and the release history. How the renderer works and how it is used is in [README
 
 ## Status
 
-Hyperion's current released version is **v1.2.3-pre-alpha** (2026-12-26; tag `v1.2.3-pre-alpha`
-on release commit `0036144`; project version `1.2.3`), consuming **Aether and Harmonia
-v1.2.3-pre-alpha** (`FetchContent` `GIT_TAG` pins in the release commit; slang-math
-`v1.0.0-pre-alpha` via Harmonia). Tag `v1.0.0-pre-alpha` remains an earlier backup tag and is not
-moved. Local commits on `main` after `0036144` are not part of the `v1.2.3-pre-alpha` tag.
+Hyperion's current released version is **v1.3.0-pre-alpha** (2026-12-27; tag `v1.3.0-pre-alpha`;
+project version `1.3.0`), consuming **Aether and Harmonia v1.3.0-pre-alpha** (`FetchContent`
+`GIT_TAG` pins in the release commit; slang-math `v1.0.0-pre-alpha` via Harmonia). Tag
+`v1.0.0-pre-alpha` remains an earlier backup tag and is not moved. Local commits on `main` made
+after the release commit are not part of the `v1.3.0-pre-alpha` tag.
 
 The 15-scene Theia/Hyperion manifest passes **15/15** with unchanged limits (`mean_diff` ≤ 120,
 Rel-MSE ≤ 250, SSIM ≥ 0.6, `lum_hist_corr` ≥ 0.8; 320×240, Hyperion 256 spp, Theia 256 frames), and
@@ -215,6 +215,7 @@ before v0.6.19 are recorded only in the git history.
 
 | Version | Date | Content |
 |---------|------|---------|
+| v1.3.0-pre-alpha | 2026-12-28 | Consumes Harmonia v1.3.0-pre-alpha and Aether v1.3.0-pre-alpha (pins bumped; inherits Harmonia GPU memory reductions and non-crash budget guards; estimator unchanged, repeat captures byte-identical). Release tests: 24/24 `ctest -E "Sms\|Photon"` entries plus 5/5 `SamplingPlan` (26 unique non-long tests, 0 fail); slow SMS/photon on demand only per owner policy. Parity 15/15 unchanged limits; validation gate 60/60; all 36 README PNGs regenerated at 1280x720, 64 spp and promoted |
 | v1.2.3-pre-alpha | 2026-12-26 | Consumes Harmonia v1.2.3-pre-alpha and Aether v1.2.3-pre-alpha (per-channel AOV pass weights, shared Cycles per-closure bump/terminator model with `meshNormal` forwarded from closesthit and photon continuation, outer Chiang scalar removed). Retires the C++ BSDF mirror `test_bsdf.cpp` in favour of Harmonia's GPU real-shader suites. All 36 README PNGs regenerated at 1280x720, 64 spp, 0 Vulkan validation hits. Release tests: 24/24 `ctest -E "Sms\|Photon"` entries plus 5/5 `SamplingPlan` (26 unique non-long tests, 0 fail); slow SMS/photon families on demand per owner policy 2026-12-19. Parity 15/15 unchanged limits; validation gate 60/60 |
 | v1.2.2-pre-alpha | 2026-12-20 | Consumes Harmonia v1.2.2-pre-alpha (the Cycles light-pass AOV routing: a continuation's light hit is direct while no surface intervenes) and Aether v1.2.2-pre-alpha. Both galleries and the four Shader Playground views regenerated on the fixed renderer and the source-faithful four-view data (rendered sequentially); the nook and jar comparison resolutions recorded (the visibility contract: the USD proprietary flags + the web renders define the visible element set). 104/104 tests (the slow SMS/photon families on demand only per owner policy) |
 | v1.2.1-pre-alpha | 2026-12-19 | Consumes Harmonia v1.2.1-pre-alpha (the shared presence-gate roll: one cutout decision per surface point and sample for the camera and every traced ray) and Aether v1.2.1-pre-alpha (the dragon-class length migration, `dragon_teapot` 0.35 → 35.0 cm: the black dragon is emerald again). Both galleries and the four Shader Playground views regenerated on the fixed renderer and the source-faithful four-view data (rendered sequentially); same-data Theia parity recorded against the noise floor. 104/104 tests |

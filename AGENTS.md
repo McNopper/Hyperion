@@ -88,7 +88,7 @@ cd build; ctest -E "Sms|Photon" --output-on-failure   # non-long selection
 
 - **Owner test policy (2026-12-19).** The slow `Sms`/`Photon` families are **on demand only** (bug
   investigation or owner request) and **never a release gate**. The non-long selection on
-  v1.2.3-pre-alpha is `ctest -E "Sms|Photon"` (24/24 entries) plus `SamplingPlan` run directly
+  v1.3.0-pre-alpha is `ctest -E "Sms|Photon"` (24/24 entries) plus `SamplingPlan` run directly
   (5/5; 2 `SamplingPlan.Photon*` tests are excluded by the ctest filter) = **26 unique non-long
   tests**. Plain `ctest` and `verify`/`verify-full` run unfiltered `ctest` and include slow tests.
   Details: [Test suites](README.md#test-suites).
