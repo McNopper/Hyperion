@@ -135,4 +135,7 @@ cd build; ctest -E "Sms|Photon" --output-on-failure   # non-long selection
   the pure-absorber exit are classification rules that new consumers must preserve.
 - `ARCHITECTURE.md` is machine-checked. Never hand-edit its `arch` block or the generated diagrams
   between the `check_arch` markers; change the contract only deliberately and regenerate diagrams
-  with `--diagram`. Details: [ARCHITECTURE.md](ARCHITECTURE.md).
+  with `--diagram`. Details: [ARCHITECTURE.md](ARCHITECTURE.md), which also holds Hyperion's
+  detailed design (the frame, the GPU scene, the host wiring). The architecture of the whole
+  engine (system, software; static and dynamic views) is described once in
+  [Harmonia's ARCHITECTURE.md](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md).

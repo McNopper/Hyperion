@@ -17,7 +17,7 @@ This page is the entry point to the documentation.
 | Document | Content |
 |----------|---------|
 | [README.md](README.md) | This page: what Hyperion is, how it works, how to build, run, test and change it |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | The architecture contract that `tools/check_arch.py` checks the code against |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Hyperion's detailed design (layers, the frame, the GPU scene, the host wiring) and the architecture contract that `tools/check_arch.py` checks the code against. The architecture of the whole engine is in [Harmonia's ARCHITECTURE.md](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md) |
 | [PLAN.md](PLAN.md) | Known limitations, what comes next, the release process, the release history |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | Notes of the most recent releases |
 | [tools/README.md](tools/README.md) | The scripts in `tools/`: purpose, invocation, output |
@@ -102,25 +102,15 @@ Archive (ORCA), licensed under CC BY 4.0.
 
 ## Architecture
 
-Hyperion is one of five repositories that form a rendering pipeline. Dependencies point one way
-only:
-
-```mermaid
-flowchart LR
-    SM["slang-math<br/>math"] --> A["Aether<br/>file format"]
-    SM --> H
-    A --> H["Harmonia<br/>shared Vulkan lib"]
-    H --> Hy["<b>Hyperion</b><br/>path tracer · ground truth"]
-    H --> T["Theia<br/>real-time renderer"]
-```
-
-| Repository | Role |
-|------------|------|
-| [slang-math](https://github.com/McNopper/slang-math) | Math library: vector, quaternion and matrix types |
-| [Aether](https://github.com/McNopper/Aether) | File formats: scenes, materials, cameras and presets (TOML), asset loaders |
-| [Harmonia](https://github.com/McNopper/Harmonia) | Shared Vulkan library: application host, scene loading, shaders, estimators, tools |
-| **Hyperion** | This repository: the offline path tracer, the reference renderer |
-| [Theia](https://github.com/McNopper/Theia) | Real-time accumulation path tracer (rasterizer and ray tracing) |
+Hyperion is one of five repositories that form a rendering engine: slang-math (the math library),
+Aether (the file formats), Harmonia (the shared Vulkan library), Hyperion (this repository, the
+offline path tracer and reference renderer) and Theia (the real-time renderer). Dependencies point
+one way only, slang-math → Aether → Harmonia → Hyperion and Theia; the two renderers never depend
+on each other. The whole engine — its system architecture, software architecture and the host
+contract a renderer plugs into — is described once, top-down with static and dynamic views, in
+[Harmonia's ARCHITECTURE.md](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md).
+Hyperion's own detailed design (layers, what a frame records, the GPU scene, the host wiring) is
+in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### Why Hyperion is the reference renderer
 
@@ -478,7 +468,7 @@ Hyperion uses these topics unchanged. They are described once in the repository 
 | Material model | OpenPBR Surface v1.1.2 is implemented once in `Harmonia/shaders/bsdf.slang` and `Harmonia/shaders/bsdf_shared.slang` and used identically by both renderers: layer stack, conductor and dielectric Fresnel, thin-film iridescence, fuzz, the dielectric sidedness rule and the transmission tint semantics. | [Harmonia README, Material model](https://github.com/McNopper/Harmonia/blob/main/README.md#material-model--openpbr-surface-v112) |
 | Surface estimator and shared shaders | Next-event estimation, BSDF sampling and Russian roulette in `Harmonia/shaders/path_integrator.slang`; the manifold-sampling solver in the shared modules of `Harmonia/shaders/`, included through `Harmonia/shaders/sms_compute.slang`. | [Harmonia README, Shared shaders](https://github.com/McNopper/Harmonia/blob/main/README.md#shared-shaders) |
 | Common command-line flags | Harmonia's `CliParser` parses the flags shared by both renderers (scene selection, output, resolution, validation, `--aov`, random seed, sequence capture). | [Harmonia README, Command-line flags](https://github.com/McNopper/Harmonia/blob/main/README.md#command-line-flags) |
-| Frame processing and capture contract | The host submits a frame, drains the renderer's continuations until the frame is ready, then runs accumulation and tone mapping; a capture under `--output` is the raw scene-referred result without the denoiser. | [Harmonia README, How a frame is rendered](https://github.com/McNopper/Harmonia/blob/main/README.md#how-a-frame-is-rendered), [Harmonia ARCHITECTURE.md, Logical frame completion](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#logical-frame-completion) |
+| Frame processing and capture contract | The host submits a frame, drains the renderer's continuations until the frame is ready, then runs accumulation and tone mapping; a capture under `--output` is the raw scene-referred result without the denoiser. | [Harmonia README, How a frame is rendered](https://github.com/McNopper/Harmonia/blob/main/README.md#how-a-frame-is-rendered), [Harmonia ARCHITECTURE.md, Logical frame completion](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#dynamic-view-of-the-logical-frame-completion) |
 | Parity methodology and thresholds | A Theia capture is compared with a Hyperion reference EXR; the metrics, their limits and the comparison tools belong to Harmonia. | [Harmonia README, Parity methodology](https://github.com/McNopper/Harmonia/blob/main/README.md#parity-methodology), `Harmonia/tools/validation_manifest.toml` |
 | Pipeline binary cache | Driver pipeline binaries persisted across runs, keyed by the driver's pipeline key. | [Harmonia README, Pipeline binary cache](https://github.com/McNopper/Harmonia/blob/main/README.md#pipeline-binary-cache) |
 | Scene, material and camera format | TOML scene, material and preset files and OBJ geometry, parsed by Aether. | [Aether README, File format reference](https://github.com/McNopper/Aether/blob/main/README.md#file-format-reference) |
