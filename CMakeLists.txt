@@ -363,18 +363,18 @@ endif()
 # Harmonia's shared Slang modules (env_sample, math, bsdf, …) are the source
 # of truth; add their directory so slangc resolves imports from there.
 set(COMPILE_SLANG_EXTRA_INCLUDE_DIRS "${HARMONIA_SHADER_SOURCE_DIR}")
-set(COMPILE_SLANG_EXTRA_DEPENDS "${HARMONIA_SHADER_SOURCE_DIR}/sms_volume_compute.slang")
+# Every *.slang of the shader root and of COMPILE_SLANG_EXTRA_INCLUDE_DIRS is already a
+# dependency of every entry (compile_slang_shaders globs them).
 compile_slang_shaders(hyperion_shaders "${HYPERION_SHADER_OUTPUT_DIR}" ${HYPERION_ENTRY_SHADERS})
-unset(COMPILE_SLANG_EXTRA_DEPENDS)
+
 
 # Position-fetch variant of the closest-hit shader for GPUs that support
 # VK_KHR_ray_tracing_position_fetch.  closesthit_pf.slang #includes
 # closesthit.slang with POSITION_FETCH_ENABLED defined.
 set(COMPILE_SLANG_EXTRA_DEFINES "-DPOSITION_FETCH_ENABLED")
-set(COMPILE_SLANG_EXTRA_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/closesthit.slang")
 compile_slang_shaders(hyperion_shaders_pf "${HYPERION_SHADER_OUTPUT_DIR}" closesthit_pf.slang photon_closesthit_pf.slang)
 unset(COMPILE_SLANG_EXTRA_DEFINES)
-unset(COMPILE_SLANG_EXTRA_DEPENDS)
+
 unset(COMPILE_SLANG_EXTRA_INCLUDE_DIRS)
 
 # ── Layered targets (AR2, Harmonia pattern) ──────────────────────────────────
