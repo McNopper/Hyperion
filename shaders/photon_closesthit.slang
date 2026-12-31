@@ -108,7 +108,8 @@ void shadePhotonSurface(inout RayPayload payload, HitInfo hit)
     GpuMaterial mat = materials[instance.materialIndex];
     float3 wo = -normalize(WorldRayDirection());
     HyperionTextureSampler tex;
-    SurfaceFrame f = applyOpenPbrTextureMaps(mat, tex, wo, hit.normal, hit.geoNormal, hit.tangent, hit.uv);
+    SurfaceFrame f = applyOpenPbrTextureMaps(mat, tex, wo, hit.normal, hit.geoNormal, hit.tangent,
+                                             hitTextureCoordinates(hit));
     payload.passedThrough = false;
 
     float opacity = saturate(mat.opacityFlagsPad.x);

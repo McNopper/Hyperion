@@ -293,7 +293,8 @@ void shadeSurface(inout RayPayload payload, HitInfo hit)
     // Base/ORM/emission unpack, normal mapping, geometry_tangent anisotropy reorientation
     // and the coat frame all live in Harmonia's `surface` module (shared 1:1 with Theia).
     HyperionTextureSampler tex;
-    SurfaceFrame f = applyOpenPbrTextureMaps(mat, tex, wo, hit.normal, hit.geoNormal, hit.tangent, hit.uv);
+    SurfaceFrame f = applyOpenPbrTextureMaps(mat, tex, wo, hit.normal, hit.geoNormal, hit.tangent,
+                                             hitTextureCoordinates(hit));
 
     SmsPathState smsPath=smsPayloadPath(payload);
     bool currentSmsReceiver=false;

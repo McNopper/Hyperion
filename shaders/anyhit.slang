@@ -19,8 +19,9 @@ import common;
 import surface;
 import texsampler;
 
-/// α at a triangle hit, from the interpolated UV. Position/normal/tangent are
-/// deliberately not reconstructed: opacity needs the UV and nothing else.
+/// α at a triangle hit, from the interpolated UV and the hit's object-space data (the opacity
+/// map's projection, if any). Normals/tangent are deliberately not reconstructed: opacity needs
+/// nothing else.
 float triangleOpacity(BuiltInTriangleIntersectionAttributes attr)
 {
     GpuInstance instance = instances[(uint)InstanceID()];
@@ -34,10 +35,15 @@ float triangleOpacity(BuiltInTriangleIntersectionAttributes attr)
     float b1 = attr.barycentrics.x;
     float b2 = attr.barycentrics.y;
     float b0 = 1.0 - b1 - b2;
-    float2 uv = vertices[i0].uv * b0 + vertices[i1].uv * b1 + vertices[i2].uv * b2;
+    GpuVertex v0 = vertices[i0];
+    GpuVertex v1 = vertices[i1];
+    GpuVertex v2 = vertices[i2];
+    float2 uv = v0.uv * b0 + v1.uv * b1 + v2.uv * b2;
+    TriangleObjectGeometry object = reconstructTriangleObjectGeometry(v0.position, v1.position, v2.position,
+                                                                      float3(b0, b1, b2));
 
     HyperionTextureSampler tex;
-    return evalGeometryOpacity(mat, tex, uv);
+    return evalGeometryOpacity(mat, tex, triangleTextureCoordinates(object, uv));
 }
 
 /// α at an analytic-sphere hit. The UV parameterisation must match
@@ -49,6 +55,7 @@ float sphereOpacity(SphereIntersectionAttributes attr)
     GpuMaterial mat = materials[instance.materialIndex];
 
     float3x4 o2w = ObjectToWorld3x4();
+    float3x4 w2o = WorldToObject3x4();
     float3 center = mul(o2w, float4(0.0, 0.0, 0.0, 1.0));
     float3 position = WorldRayOrigin() + WorldRayDirection() * attr.t;
     float3 n = normalize(position - center);
@@ -56,9 +63,14 @@ float sphereOpacity(SphereIntersectionAttributes attr)
     float phi = atan2(n.z, n.x);
     float theta = acos(clamp(n.y, -1.0, 1.0));
     float2 uv = float2((phi + kPi) / (2.0 * kPi), theta / kPi);
+    // The object-space point of the hit, as makeSphereHit derives it (a uniformly scaled sphere).
+    float3 objectPoint = mul(w2o, float4(position, 1.0));
+    TriangleObjectGeometry object;
+    object.position = objectPoint;
+    object.normal = normalize(objectPoint);
 
     HyperionTextureSampler tex;
-    return evalGeometryOpacity(mat, tex, uv);
+    return evalGeometryOpacity(mat, tex, triangleTextureCoordinates(object, uv));
 }
 
 /// Fold one crossing into the shadow ray's transmittance. `AcceptHitAndEndSearch`

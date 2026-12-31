@@ -11,6 +11,7 @@ include(GoogleTest)
 # ---------------------------------------------------------------------------
 set(HYPERION_UNIT_TEST_SOURCES
     unit/test_sampling_plan.cpp
+    unit/test_photon_source_media.cpp
 )
 
 add_executable(hyperion_unit_tests ${HYPERION_UNIT_TEST_SOURCES})

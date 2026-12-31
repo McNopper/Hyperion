@@ -163,6 +163,10 @@ struct HitInfo {
     float3 geoNormal;
     float3 tangent;   ///< UV-aligned surface tangent (world space); used for normal mapping
     float2 uv;
+    /// The hit in the object space of the instance: its position and outward geometric normal,
+    /// which the box, sphere and tube texture projections read (TextureCoordinates).
+    float3 objectPosition;
+    float3 objectNormal;
     uint   instanceIndex;
     uint   primitiveIndex;
     bool   frontFace;
@@ -209,5 +213,11 @@ struct SphereIntersectionAttributes {
 /// Power-proportional selection CDF for emissive-triangle NEE (binding 10, set 1).
 /// cdf[i] = (Σ_{j≤i} area_j·luminance(Le_j)) / totalPower, so cdf[N-1] == 1.
 [[vk::binding(10, 1)]] StructuredBuffer<float> emissiveCdf;
+
+/// The scene's texture-metadata table (binding 11, set 1): rows of kMaterialTextureSlots
+/// GpuTextureMeta, one per material with a map whose UV transform or projection is not the
+/// identity; `GpuMaterial::fuzzRoughPad.y` is the material's row plus one. A null descriptor when
+/// no material has texture metadata, which the shaders then never read.
+[[vk::binding(11, 1)]] StructuredBuffer<GpuTextureMeta> textureMeta;
 
 [[vk::push_constant]] PushConstants pushConst;

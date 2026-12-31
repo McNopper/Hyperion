@@ -290,7 +290,8 @@ VkResult hyperion::Application::setupSceneDescriptors() {
                                         m_scene.lightBuffer(),
                                         m_scene.emissiveTriangleBuffer(),
                                         m_scene.emissiveCdfBuffer(),
-                                        m_scene.textures());
+                                        m_scene.textures(),
+                                        m_scene.textureMetadataBuffer());
 }
 
 void hyperion::Application::record(VkCommandBuffer cmd, const harmonia::app::RenderTarget& target) noexcept {

@@ -25,8 +25,21 @@ struct alignas(16) PhotonLightMedium {
 };
 static_assert(sizeof(PhotonLightMedium) == 48);
 
+/// True when an instance of @p material may bound a photon source medium: a bulk-subsurface or a
+/// transmission volume, through its values or through any map that can replace one of their
+/// parameters at a hit (any of the 41 map slots, harmonia::hasAnyTextureSlot). Conservative: a
+/// false negative would let a source start in vacuum inside a medium.
+[[nodiscard]] bool photonSourceMediumPossible(const harmonia::GpuMaterial& material);
+
+/// True when an instance of @p material is a medium whose parameters are constant: no map bound
+/// (a texture-varying medium is ambiguous as a source medium), fully present, one of the two
+/// volumes only, no dispersion. A source inside any other medium is refused, never guessed.
+[[nodiscard]] bool photonSourceMediumStable(const harmonia::GpuMaterial& material);
+
 /// Static source/medium ownership. Unsupported overlap, nested, or texture-varying source media
 /// increment unsupportedCount; the renderer fails instead of dropping or vacuum-starting paths.
+/// A sphere emitter whose material projects its maps (box, sphere, tube) is refused too: the
+/// photon ray generation has no object-space frame for a sphere record.
 struct PhotonSourceMediaAnalysis {
     std::vector<PhotonLightMedium> analyticMedia;
     /// One per photonEmissive record: 0 = known ambient, 1 = run the TLAS containment probe.

@@ -53,7 +53,7 @@ bool sampleEnvironmentSource(inout RngState seed, out EnvironmentPhotonSample so
 float3 photonEmitterRadiance(GpuEmissiveTriangle emitter, float2 positionSample)
 {
     GpuMaterial mat = materials[emitter.kind_pad.y];
-    float2 uv = 0.0.xx;
+    TextureCoordinates c = textureCoordinatesWithoutObjectSpace(0.0.xx);
     if (emitter.kind_pad.x == kEmissiveTriangle) {
         GpuInstance instance = instances[emitter.kind_pad.z];
         uint offset = instance.indexOffset + emitter.kind_pad.w * 3u;
@@ -62,10 +62,16 @@ float3 photonEmitterRadiance(GpuEmissiveTriangle emitter, float2 positionSample)
         GpuVertex v1 = vertices[indices[offset + 1u]];
         GpuVertex v2 = vertices[indices[offset + 2u]];
         float3 bary = photonTriangleBarycentric(positionSample);
-        uv = v0.uv * bary.x + v1.uv * bary.y + v2.uv * bary.z;
+        c.uv = v0.uv * bary.x + v1.uv * bary.y + v2.uv * bary.z;
+        // The object-space half from the emitter's object-space vertices, for projected maps.
+        TriangleObjectGeometry object = reconstructTriangleObjectGeometry(v0.position, v1.position, v2.position, bary);
+        c.objectPosition = object.position;
+        c.objectNormal = object.normal;
     }
+    // A sphere emitter record carries no object-space frame: the host refuses a sphere whose
+    // material projects its maps (analyzePhotonSourceMedia), so its maps resolve the uv way.
     HyperionTextureSampler tex;
-    return evalOpenPbrEmission(mat, tex, uv) * evalGeometryOpacity(mat, tex, uv);
+    return evalOpenPbrEmission(mat, tex, c) * evalGeometryOpacity(mat, tex, c);
 }
 
 bool sampleScenePhoton(inout RngState seed, out EnvironmentPhotonSample source, out int mediumSource,

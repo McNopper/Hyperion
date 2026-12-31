@@ -34,14 +34,17 @@ HitInfo makeTriangleHit(BuiltInTriangleIntersectionAttributes attr)
     float3x3 normalMat = transpose((float3x3)WorldToObject3x4());
 
 #ifdef POSITION_FETCH_ENABLED
-    float3 p0 = mul(o2w, float4(getHitTriangleVertexPosition(0), 1.0));
-    float3 p1 = mul(o2w, float4(getHitTriangleVertexPosition(1), 1.0));
-    float3 p2 = mul(o2w, float4(getHitTriangleVertexPosition(2), 1.0));
+    float3 o0 = getHitTriangleVertexPosition(0);
+    float3 o1 = getHitTriangleVertexPosition(1);
+    float3 o2 = getHitTriangleVertexPosition(2);
 #else
-    float3 p0 = mul(o2w, float4(v0.position, 1.0));
-    float3 p1 = mul(o2w, float4(v1.position, 1.0));
-    float3 p2 = mul(o2w, float4(v2.position, 1.0));
+    float3 o0 = v0.position;
+    float3 o1 = v1.position;
+    float3 o2 = v2.position;
 #endif
+    float3 p0 = mul(o2w, float4(o0, 1.0));
+    float3 p1 = mul(o2w, float4(o1, 1.0));
+    float3 p2 = mul(o2w, float4(o2, 1.0));
 
     float3 n0 = normalize(mul(normalMat, v0.normal));
     float3 n1 = normalize(mul(normalMat, v1.normal));
@@ -54,15 +57,28 @@ HitInfo makeTriangleHit(BuiltInTriangleIntersectionAttributes attr)
     hit.position = WorldRayOrigin() + WorldRayDirection() * RayTCurrent();
     TriangleGeometry g = reconstructTriangleGeometry(p0, p1, p2, n0, n1, n2, v0.uv, v1.uv, v2.uv,
                                                       float3(b0, b1, b2));
+    TriangleObjectGeometry object = reconstructTriangleObjectGeometry(o0, o1, o2, float3(b0, b1, b2));
     hit.geoNormal = g.geoNormal;
     hit.normal = g.shadingNormal;
     hit.smoothPosition = hit.position;
     hit.uv = g.uv;
     hit.tangent = g.tangent;
+    hit.objectPosition = object.position;
+    hit.objectNormal = object.normal;
     hit.instanceIndex = instanceIndex;
     hit.primitiveIndex = primitiveIndex;
     hit.frontFace = HitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
     return hit;
+}
+
+/// The texture coordinates of a hit for the shared surface module: the mesh UV and the hit's
+/// object-space position and normal (the box, sphere and tube projections).
+TextureCoordinates hitTextureCoordinates(HitInfo hit) {
+    TextureCoordinates c;
+    c.uv = hit.uv;
+    c.objectPosition = hit.objectPosition;
+    c.objectNormal = hit.objectNormal;
+    return c;
 }
 
 HitInfo makeSphereHit(SphereIntersectionAttributes attr)
@@ -80,6 +96,8 @@ HitInfo makeSphereHit(SphereIntersectionAttributes attr)
     hit.geoNormal = normalize(mul(transpose((float3x3)w2o), objectPoint));
     hit.normal = hit.geoNormal;
     hit.smoothPosition = hit.position;
+    hit.objectPosition = objectPoint;
+    hit.objectNormal = objectNormal;
 
     float phi = atan2(objectNormal.z, objectNormal.x);
     float theta = acos(clamp(objectNormal.y, -1.0, 1.0));

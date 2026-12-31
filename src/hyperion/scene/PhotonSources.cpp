@@ -36,42 +36,6 @@ float saturated(float value) {
     return std::clamp(value, 0.0F, 1.0F);
 }
 
-bool hasRelevantTexture(const GpuMaterial& material) {
-    return material.textureIndices.z != harmonia::kNoTexture || material.textureIndices2.w != harmonia::kNoTexture ||
-           material.textureIndices3.x != harmonia::kNoTexture || material.textureIndices3.y != harmonia::kNoTexture ||
-           material.textureIndices3.z != harmonia::kNoTexture || material.textureIndices3.w != harmonia::kNoTexture ||
-           material.textureIndices4.x != harmonia::kNoTexture || material.textureIndices4.y != harmonia::kNoTexture;
-}
-
-bool possibleMedium(const GpuMaterial& material) {
-    const bool thinWalled = material.opacityFlagsPad.w > 0.5F;
-    const float metalness = std::clamp(material.baseMetalnessDiffRough.x, 0.0F, 1.0F);
-    const float transmission = saturated(material.transmissionColorWeight.w);
-    const float subsurface = saturated(material.subsurfaceColorWeight.w);
-    const bool mappedWeight =
-        material.textureIndices3.y != harmonia::kNoTexture || material.textureIndices3.w != harmonia::kNoTexture;
-    const bool bulkSss = !thinWalled && (subsurface > 0.0F || material.textureIndices3.w != harmonia::kNoTexture) &&
-                         (1.0F - metalness) * (1.0F - transmission) > 0.0F;
-    const bool transmissionVolume = !thinWalled && material.transmissionParams.x > 1.0e-4F &&
-                                    (transmission > 0.0F || material.textureIndices3.y != harmonia::kNoTexture) &&
-                                    1.0F - metalness > 0.0F;
-    return bulkSss || transmissionVolume ||
-           (mappedWeight && material.opacityFlagsPad.w <= 0.5F && material.transmissionParams.x > 1.0e-4F);
-}
-
-bool stableSourceMedium(const GpuMaterial& material) {
-    if (hasRelevantTexture(material) || saturated(material.opacityFlagsPad.x) < 1.0F) {
-        return false;
-    }
-    const float metalness = saturated(material.baseMetalnessDiffRough.x);
-    const float transmission = saturated(material.transmissionColorWeight.w);
-    const bool bulkSss = material.opacityFlagsPad.w <= 0.5F && saturated(material.subsurfaceColorWeight.w) > 0.0F &&
-                         (1.0F - metalness) * (1.0F - transmission) > 0.0F;
-    const bool transmissionVolume = material.opacityFlagsPad.w <= 0.5F && material.transmissionParams.x > 1.0e-4F &&
-                                    transmission > 0.0F && 1.0F - metalness > 0.0F;
-    return !(bulkSss && transmissionVolume) && material.transmissionParams.z <= 0.0F;
-}
-
 sm::float3 clamp01(sm::float3 value) {
     return sm::min(sm::max(value, sm::float3{0.0F}), sm::float3{1.0F});
 }
@@ -245,7 +209,7 @@ PhotonSourceMediaAnalysis analyzePhotonSourceMedia(const std::vector<std::unique
     for (std::size_t i = 0; i < instances.size(); ++i) {
         const InstanceRecord& instance = instances[i];
         if (instance.meshIndex >= meshes.size() || instance.materialIndex >= materials.size() ||
-            !possibleMedium(materials[instance.materialIndex])) {
+            !photonSourceMediumPossible(materials[instance.materialIndex])) {
             continue;
         }
         const Geometry* geometry = meshes[instance.meshIndex].get();
@@ -254,7 +218,7 @@ PhotonSourceMediaAnalysis analyzePhotonSourceMedia(const std::vector<std::unique
                               .worldBounds =
                                   harmonia::scene::worldAabbFromInstance(geometry->objectAabb(), instance.transform),
                               .transform = instance.transform,
-                              .stableForSource = stableSourceMedium(materials[instance.materialIndex])};
+                              .stableForSource = photonSourceMediumStable(materials[instance.materialIndex])};
         surface.mesh = dynamic_cast<const TriangleMesh*>(geometry);
         surface.sphere = dynamic_cast<const Sphere*>(geometry);
         if (surface.mesh != nullptr || surface.sphere != nullptr) {
@@ -316,6 +280,16 @@ PhotonSourceMediaAnalysis analyzePhotonSourceMedia(const std::vector<std::unique
         if (!(emitter.v0_area.w > 0.0F) || instanceIndex >= instances.size()) {
             continue;
         }
+        // The photon ray generation resolves an emitter's maps from the emitter record alone. A
+        // triangle carries its object-space vertices; a sphere record has no object-space frame, so
+        // a sphere whose material projects its maps (box, sphere, tube) cannot be looked up there.
+        if (emitter.kind_pad.x == static_cast<std::uint32_t>(harmonia::EmissiveKind::Sphere) &&
+            emitter.kind_pad.y < materials.size() && materials[emitter.kind_pad.y].fuzzRoughPad.z != 0.0F) {
+            reject("photon emitter " + std::to_string(emitterIndex) +
+                   " is a sphere whose material projects its maps: the photon source path has no object-space frame "
+                   "for it");
+            continue;
+        }
         harmonia::scene::Aabb emitterBounds;
         if (emitter.kind_pad.x == static_cast<std::uint32_t>(harmonia::EmissiveKind::Sphere)) {
             const sm::float3 center = static_cast<sm::float3>(emitter.v0_area);
@@ -335,6 +309,40 @@ PhotonSourceMediaAnalysis analyzePhotonSourceMedia(const std::vector<std::unique
         }
     }
     return result;
+}
+
+bool photonSourceMediumPossible(const GpuMaterial& material) {
+    const bool thinWalled = material.opacityFlagsPad.w > 0.5F;
+    const float metalness = std::clamp(material.baseMetalnessDiffRough.x, 0.0F, 1.0F);
+    const float transmission = saturated(material.transmissionColorWeight.w);
+    const float subsurface = saturated(material.subsurfaceColorWeight.w);
+    // Every map can replace a medium parameter at a hit (the weights, the metalness, the depth,
+    // the radius), so any bound map counts as a mapped weight: conservative, never a missed medium.
+    const bool mappedWeight = harmonia::hasAnyTextureSlot(material);
+    const bool bulkSss =
+        !thinWalled && (subsurface > 0.0F || mappedWeight) && (1.0F - metalness) * (1.0F - transmission) > 0.0F;
+    const bool transmissionVolume = !thinWalled && material.transmissionParams.x > 1.0e-4F &&
+                                    (transmission > 0.0F || mappedWeight) && 1.0F - metalness > 0.0F;
+    return bulkSss || transmissionVolume ||
+           (mappedWeight && material.opacityFlagsPad.w <= 0.5F && material.transmissionParams.x > 1.0e-4F);
+}
+
+/// Any map of the material, over all 41 bindless slots (the shared predicate): a medium whose
+/// metalness, transmission depth, subsurface radius or weight varies per texel — through the
+/// legacy slots or through `map_base_metalness`, `map_transmission_depth`, `map_subsurface_radius`,
+/// `map_transmission_weight` ... — has no constant medium parameters. The former hand-written list
+/// knew slots 0–15 only and let such a material pass as constant.
+bool photonSourceMediumStable(const GpuMaterial& material) {
+    if (harmonia::hasAnyTextureSlot(material) || saturated(material.opacityFlagsPad.x) < 1.0F) {
+        return false;
+    }
+    const float metalness = saturated(material.baseMetalnessDiffRough.x);
+    const float transmission = saturated(material.transmissionColorWeight.w);
+    const bool bulkSss = material.opacityFlagsPad.w <= 0.5F && saturated(material.subsurfaceColorWeight.w) > 0.0F &&
+                         (1.0F - metalness) * (1.0F - transmission) > 0.0F;
+    const bool transmissionVolume = material.opacityFlagsPad.w <= 0.5F && material.transmissionParams.x > 1.0e-4F &&
+                                    transmission > 0.0F && 1.0F - metalness > 0.0F;
+    return !(bulkSss && transmissionVolume) && material.transmissionParams.z <= 0.0F;
 }
 
 } // namespace hyperion
