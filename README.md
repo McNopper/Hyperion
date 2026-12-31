@@ -167,7 +167,7 @@ renderers lives in Harmonia, and Hyperion never includes Theia's code.
 - Image-based lighting with importance sampling of the environment map.
 - Analytic spheres traced by a procedural intersection shader.
 - Cut-out opacity with matching transparent shadows; opacity micromaps
-  (`VK_EXT_opacity_micromap`) when the device supports them.
+  (`VK_KHR_opacity_micromap`) when the device supports them.
 - Specular manifold sampling for caustics of planar mirrors and closed smooth glass.
 - Headless capture to a scene-referred EXR plus a tone-mapped PNG; interactive window with
   progressive accumulation.
@@ -236,7 +236,7 @@ to reach them by chance (next-event estimation, NEE):
 
 | Light | Sampling | Density |
 |-------|----------|---------|
-| Emissive triangles | One triangle is selected proportionally to its power (area × luminance) through a cumulative distribution that `hyperion::Scene` builds; a point on it is drawn uniformly with Shirley's square-root folding of the barycentric coordinates. | The selection probability is folded into the area density, which is converted to a solid-angle density. |
+| Emissive triangles | One triangle is selected proportionally to its power (area × luminance). Harmonia's `scene_rt::buildEmissiveData` builds the emissive inventory and `scene_rt::buildEmissiveCdf` its cumulative distribution; `hyperion::Scene` uploads both (the photon path holds a second inventory and CDF of its own). A point on the triangle is drawn uniformly with Shirley's square-root folding of the barycentric coordinates. | The selection probability is folded into the area density, which is converted to a solid-angle density. |
 | Emissive analytic spheres | A direction is drawn uniformly in the cone the sphere subtends. | The selection probability is multiplied into the uniform cone density. |
 | Environment map | A direction is drawn from the 256×128 separable CDF that Harmonia builds from the panorama's luminance weighted by sin(θ). | The CDF density. |
 | Analytic lights (`[[light]]`) | Point at its position, spot at its position with cosine-cone falloff and `range` cutoff, directional along `-direction`, rectangular uniformly over its rolled area (`evalAnalyticLightNEE` in `Harmonia/shaders/path_integrator.slang`). | Point, spot and directional are single-direction samples (weight 1). Rectangular uses solid-angle density `cos(θ_L)·area / dist²` (inverted in weight) with balance-heuristic MIS against `pdfBSDF`; continuation rays also test analytic panel hits (`evalAnalyticRectLightHits` in `shaders/miss.slang` and `shadeAnalyticRectLightBeforeGeometry` in `shaders/closesthit.slang`) with matching MIS weights. |
@@ -349,7 +349,7 @@ resolved in two ways:
   cut-out casts a cut-out shadow.
 
 Only the two shadow hit groups carry an any-hit shader. When the device supports
-`VK_EXT_opacity_micromap`, a baked micromap lets the traversal resolve fully opaque and fully
+`VK_KHR_opacity_micromap`, a baked micromap lets the traversal resolve fully opaque and fully
 transparent micro-triangles without running the shader; the result is the same. The scene
 `shaderball_checker` shows the same opacity mask with and without a micromap.
 
@@ -435,7 +435,7 @@ is finished is queried separately through `frameReady()` after the submission ha
 | Acceleration structures | Built and updated with device-side commands only (`vkCmdBuildAccelerationStructuresKHR`); the host-side build functions are not used. Creation goes through `vkCreateAccelerationStructure2KHR` (`VK_KHR_device_address_commands`) only. |
 | `VK_KHR_ray_tracing_position_fetch` (optional) | The closest-hit shader reads triangle vertex positions from the hardware (`closesthit_pf.spv`) and transforms them by the instance matrix. |
 | `VK_EXT_ray_tracing_invocation_reorder` (optional) | The ray dispatch asks for invocation reordering. |
-| `VK_EXT_opacity_micromap` (optional) | The pipeline is created so that it can traverse micromapped geometry. |
+| `VK_KHR_opacity_micromap` (optional) | The pipeline is created so that it can traverse micromapped geometry. |
 
 Compiled pipelines are cached as driver binaries by Harmonia (`VK_KHR_pipeline_binary`): the
 cache is on by default under `<exe-dir>/pipeline-cache`, `HARMONIA_PIPELINE_BINARY_CACHE`
@@ -466,9 +466,9 @@ Hyperion uses these topics unchanged. They are described once in the repository 
 
 | Path | Content |
 |------|---------|
-| `shaders/` | The ray-tracing shaders: `raygen.slang` (ray generation and path loop), `common.slang` (bindings and ray payload), `closesthit.slang` (surface shading; `closesthit_pf.slang` is its variant for `VK_KHR_ray_tracing_position_fetch`), `miss.slang`, `shadow_miss.slang`, `anyhit.slang` (shadow opacity), `intersection.slang` (analytic spheres), `texsampler.slang` (texture fetch), and the specular manifold sampling adapters `sms_scene.slang`, `sms_sample.slang`, `sms_prior_build.slang`, `sms_resolve.slang` |
+| `shaders/` | The 22 Slang files of the renderer, compiled at build time. Stages of the ray pipeline: `raygen.slang` (ray generation and path loop), `closesthit.slang` (surface shading; `closesthit_pf.slang` is its variant for `VK_KHR_ray_tracing_position_fetch`), `anyhit.slang` (shadow opacity), `intersection.slang` (analytic spheres), `miss.slang`, `shadow_miss.slang`. Read by these stages: `common.slang` (bindings and ray payload), `hit_geometry.slang` (vertex positions through position fetch), `texsampler.slang` (bindless texture fetch for the shared surface module). Specular manifold sampling adapters: `sms_scene.slang`, `sms_sample.slang`, `sms_prior_build.slang`, `sms_resolve.slang`. The opt-in photon path (`--photon-mode volume`): `photon_raygen.slang`, `photon_closesthit.slang` with its position-fetch variant `photon_closesthit_pf.slang`, `photon_miss.slang`, `photon_camera_raygen.slang`, `photon_camera_miss.slang`, `photon_sort.slang` (bitonic sort into the photon map) and `photon_control.slang` (publishes the completion/error pair) |
 | `src/hyperion/ShaderPaths.hpp` | File names of the compiled shader stages |
-| `src/hyperion/scene/` | `Scene`: the GPU scene layout (index buffers, instances, emissive-triangle list) and the TLAS |
+| `src/hyperion/scene/` | `Scene`: the GPU scene layout (index buffers, instances, the uploaded emissive inventories and CDFs) and the TLAS; `PhotonSources`: which light or emitter lies inside which medium, for the photon path |
 | `src/hyperion/renderer/` | `PathTracer` (per-frame recording, manifold-sampling queue), `ShaderBindingTable`, `SamplingPlan` (how `--spp` maps to frames) |
 | `src/demo/` | `Application`, the host subclass that parses the command line and wires scene, camera and animation to the renderer, and `main.cpp` |
 | `tests/` | Unit, module and integration tests, and an SDL/Vulkan start-up diagnostic |
@@ -537,25 +537,35 @@ All suites use Google Test and need a GPU except the unit suite. Every test is r
 
 ```powershell
 ctest --test-dir build --output-on-failure   # all registered tests (runs slow Sms/Photon fixtures too!)
-ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (24 entries on v1.3.0-pre-alpha)
-build/tests/hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*   # 5/5 SamplingPlan tests directly
+ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (25 or 26 entries; see below)
+build/tests/hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*   # the 5 SamplingPlan tests directly
 ```
 
 The slow `Sms`/`Photon` fixture families are **on demand only** (bug investigation or explicit owner
 request; owner policy 2026-12-19) and **never a release gate**; they are not executed for releases or
-default verification. The non-long verification selection on v1.3.0-pre-alpha is:
+default verification. The non-long selection is `ctest -E "Sms|Photon"` plus `SamplingPlan` run
+directly, and how many entries it has depends on the checkout. Counted on 2026-12-31 from the
+gtest discovery files `build/tests/hyperion_*_tests_*_tests.cmake` and the `add_test` lines of
+`CMakeLists.txt`:
 
-- `ctest -E "Sms|Photon"` — **24/24 ctest entries** pass (includes `test_tidy`, `test_arch` and the 3
-  `SamplingPlan` tests without `Photon` in their name); plus
-- `SamplingPlan` run directly (`hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*`) — **5/5**
-  pass, adding the 2 pure-CPU `SamplingPlan.Photon*` tests that the `Photon` name filter excludes;
-- together **26 unique non-long tests, 0 failures** (validation layers on). OpenPBR conformance of
-  the shared BSDF runs on GPU in Harmonia's real-shader suites.
+- The three gtest binaries register **60 entries = 5 unit + 49 module + 6 integration**. Of
+  these, 36 module tests and the 2 unit `SamplingPlan.Photon*` tests match `Sms|Photon`, so the
+  filter keeps **22 gtest entries**: the 3 other `SamplingPlan` tests, 13 module tests and the
+  6 integration tests.
+- `CMakeLists.txt` adds the check entries with the label `analysis`: `test_tidy`, `test_arch` and
+  `test_docs_refs` in every checkout (their engines are vendored in `tools/`), and `test_dead`
+  only where the sibling repositories exist next to this one. None of them matches the filter.
+- `ctest -E "Sms|Photon"` is therefore **25 entries without `test_dead` and 26 with it**;
+  `SamplingPlan` run directly adds the 2 `SamplingPlan.Photon*` tests, so the non-long selection
+  has **27 or 28 unique tests**. `ctest -N -E "Sms|Photon"` lists a build exactly.
+- The v1.3.0-pre-alpha release run passed the non-long selection with 0 failures, validation
+  layers on ([RELEASE_NOTES.md](RELEASE_NOTES.md)). OpenPBR conformance of the shared BSDF runs
+  on GPU in Harmonia's real-shader suites.
 
 | Executable | Sources | Covers |
 |------------|---------|--------|
 | `hyperion_unit_tests` | `tests/unit/test_sampling_plan.cpp` | The sample-count plan. Shared BSDF OpenPBR conformance runs on GPU in Harmonia's `harmonia_component_tests` (`OpenPbrConf_*`, `BsdfSamplerConsistency_*`, `AovLightPass_*`, `BumpTerminatorFixture.*`). |
-| `hyperion_module_tests` | `tests/module/` | Scene build (BLAS and TLAS for meshes, spheres and instances), animated TLAS refit, shader-binding-table compliance, frame sampling (the ray-generation shader writes only the current frame; the shared accumulation is the only history owner), the manifold-sampling scene reader and its end-to-end fixtures. |
+| `hyperion_module_tests` | `tests/module/` | Scene build (BLAS and TLAS for meshes, spheres and instances), animated TLAS refit, shader-binding-table compliance, frame sampling (the ray-generation shader writes only the current frame; the shared accumulation is the only history owner), the manifold-sampling scene reader and its end-to-end fixtures (`test_sms_scene.cpp`, `test_sms_frame.cpp`), and the frame fixtures of the photon path (`test_photon_frame.cpp`, 17 tests: photon on/off repeatability and finite output, mixed analytic and emissive sources with and without environment, lights and emitters classified against the scene media — an ambiguous one fails before capture — record overflow failing the frame closed, and interior transmission saturating like the shader). The `Sms*` and `*Photon*` fixtures are the on-demand families. |
 | `hyperion_integration_tests` | `tests/integration/` | A start-up smoke test, a Cornell-box render that must be non-black, capture distance-haze checks (`test_capture_haze.cpp`), and the capture sampling contract (sample budget, reproducibility per seed, refusal of a multi-sample capture without accumulation). |
 | `hyperion_diag` | `tests/diag/test_sdl_vulkan_init.cpp` | Not a test: a stand-alone program that initializes the Vulkan loader, SDL3, a hidden window, a Vulkan instance and a surface, and enumerates the physical devices, printing a `DIAG:` line for every step (`all steps passed` at the end). It locates a start-up crash without the renderer. |
 
@@ -595,7 +605,7 @@ and on manual dispatch.
 
 | Job | Runner | Content |
 |-----|--------|---------|
-| `lint` | `ubuntu-latest` | Blocking: clang-format 22.1.3 over the C++ sources of `src/` and `tests/`; cppcheck over `src/` (no `error` severity allowed); ruff and bandit over `tools/`; actionlint and yamllint over the workflows. |
+| `lint` | `ubuntu-latest` | Blocking, in this order: clang-format 22.1.3 in check mode over the C++ sources of `src/` and `tests/`; cppcheck over `src/` (no `error` severity allowed); ruff and bandit over `tools/`; the dependency advisory check (`Harmonia/tools/check_vcpkg_advisories.py vcpkg.json` after a checkout of Harmonia for this step: the pinned vcpkg closure against the OSV `vcpkg` ecosystem, fail-closed); the architecture gate (`python tools/check_arch.py --repo . --doc ARCHITECTURE.md`) and the documentation gate (`python tools/check_docs_refs.py . --strict`), the same commands as `test_arch` and `test_docs_refs` ([Static analysis](#static-analysis)); the Mermaid gate (`npm ci`, then `node check_mermaid.mjs ../..` in `tools/mermaid`: every Mermaid block of the tracked Markdown must parse and render with the pinned Mermaid 13); actionlint and yamllint over the workflows. |
 | `build` | `windows-latest` and `ubuntu-26.04` | Configures (clang-cl on Windows, g++ on Linux) and builds against the `main` branches of the sibling repositories; the two manifold-sampling development branches use the matching Harmonia branch. The test suites are not run: they need a GPU and stay a local activity. |
 
 A change to the Python or workflow files should pass the same lint commands locally before it
@@ -614,7 +624,8 @@ build/hyperion.exe --scene dragon_teapot --spp 256 --output ref.exr       # clea
 
 ### Command-line flags
 
-Hyperion adds ten flags to the common flags of the Harmonia host.
+Hyperion adds eleven flags to the common flags of the Harmonia host; `src/demo/main.cpp`
+parses them.
 
 | Flag | Default | Meaning |
 |------|---------|---------|
@@ -775,7 +786,7 @@ The following points matter for every Hyperion scene:
 | Camera placement is mandatory | The `[camera]` table needs a translation and a rotation, inline or through a camera preset that carries both. The shared scene loader rejects a scene without them and names the missing part; there is no default view. A preset that only sets the field of view and `ev100` does not satisfy the requirement. |
 | Sample count and depth | `[render]` `samples_per_pixel` and `max_depth`, inline or through a render preset, are the defaults for `--spp` and `--depth`. |
 | Environment lighting | `[render]` `environment_map` names an equirectangular OpenEXR panorama; `environment_unit_nits` scales it (cd/m² per EXR unit). `environment_rotation` is a normalized xyzw map-local-to-world rotation: lookup/PDF directions use its inverse and CDF-sampled directions use it directly. |
-| Working color space | `[render]` `working_color_space` selects the scene-referred space, `lin_rec2020_scene` (default) or `lin_rec709_scene`. Assets are converted on load. |
+| Working color space | `[render]` `working_color_space` selects the scene-referred space: `lin_rec2020_scene` (default), `lin_rec709_scene` or `lin_ap1_scene` (ACEScg). Assets are converted on load. |
 | Geometry | OBJ files contribute geometry only; materials are assigned in the scene file. |
 | Matte holdouts | `matte = true` on an instance/node makes opaque geometry black to primary camera rays while retaining secondary and shadow visibility. Partial opacity is rejected. |
 | OBJ winding | Faces must be wound outward (counter-clockwise seen from outside). Emissive-triangle normals derive from the winding, and back-facing emitters are skipped by NEE, so an inward-wound object renders black. |
@@ -790,9 +801,16 @@ renders that are byte-identical.
 ### Color and output
 
 Rendering is scene-referred: every value in the HDR target is linear radiance in the working
-color space. Tone mapping (AgX, ACES, Reinhard or Hable, selected per scene in the `[tonemap]`
-table) and the display output (SDR, HDR10 or scRGB, negotiated with the swapchain) are shared
-Harmonia stages.
+color space, which the scene's `[render] working_color_space` selects. Tone mapping and the
+display output are shared Harmonia stages, and their lists live in Harmonia's README
+([What the loader does](https://github.com/McNopper/Harmonia/blob/main/README.md#what-the-loader-does),
+[Scope](https://github.com/McNopper/Harmonia/blob/main/README.md#scope)): the `[tonemap]` table's
+`tonemapper` takes `aces` (the default, the Stephen Hill fit), `agx`, `reinhard`, `hable` or
+`aces_1_0_sdr_video`, and the window's display output is negotiated with the swapchain among SDR,
+Display P3, scRGB, HDR10 (PQ) and HLG. `aces_1_0_sdr_video` is evaluated by the CPU image writer
+only (`ImageCapture::savePng`, the fallback of a capture without the tone-mapper stage); the GPU
+tone mapper of the window and of a normal capture applies the `aces` fit to it. A capture's PNG
+is always SDR.
 
 | Output | Content |
 |--------|---------|
@@ -831,8 +849,8 @@ Scenes live in the `Aether/assets/` directory. A bare scene name selects `<name>
 - Vulkan usage is GPU-driven and cross-vendor: the latest stable Vulkan with core and `KHR`/`EXT`
   extensions only, no `VK_NV_*`, `VK_AMD_*` or `VK_INTEL_*` extension, and no fallback path
   around a missing capability.
-- The working color space is scene-referred and linear (`lin_rec2020_scene` or
-  `lin_rec709_scene`).
+- The working color space is scene-referred and linear; the scene selects it
+  ([Color and output](#color-and-output)).
 - One GPU job at a time: renders, gallery generation and comparison runs do not overlap, and
   test suites of different repositories are not run concurrently.
 - Changes are committed in the repository they belong to and are pushed only on request. The

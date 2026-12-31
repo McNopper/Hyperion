@@ -193,4 +193,4 @@ The source of a small OpenEXR inspector, compiled by hand when needed and not pa
 check_exr <file.exr>
 ```
 
-It prints the image size and the number of NaN, infinite and negative values, and the largest finite value. The default argument is `Aether/assets/meadow_2_4k.exr`.
+It prints the image size and the number of NaN, infinite and negative values, and the largest finite value. Without an argument it opens `meadow_2_4k.exr` from the `assets` subdirectory of the working directory (the literal default of `tools/check_exr.cpp`); the tool knows nothing about `HYPERION_ASSETS_DIR`, so run it inside an Aether checkout, for example the `build/_deps/aether-src/` clone of a Hyperion build, or pass the full path of the file.

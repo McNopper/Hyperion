@@ -87,11 +87,12 @@ cd build; ctest -E "Sms|Photon" --output-on-failure   # non-long selection
 ```
 
 - **Owner test policy (2026-12-19).** The slow `Sms`/`Photon` families are **on demand only** (bug
-  investigation or owner request) and **never a release gate**. The non-long selection on
-  v1.3.0-pre-alpha is `ctest -E "Sms|Photon"` (24/24 entries) plus `SamplingPlan` run directly
-  (5/5; 2 `SamplingPlan.Photon*` tests are excluded by the ctest filter) = **26 unique non-long
-  tests**. Plain `ctest` and `verify`/`verify-full` run unfiltered `ctest` and include slow tests.
-  Details: [Test suites](README.md#test-suites).
+  investigation or owner request) and **never a release gate**. The non-long selection is
+  `ctest -E "Sms|Photon"` plus `SamplingPlan` run directly (the 2 `SamplingPlan.Photon*` tests are
+  excluded by the name filter). Its size depends on the checkout, because the check entries
+  `test_tidy`, `test_arch`, `test_docs_refs` and, with sibling checkouts, `test_dead` sit next to
+  the gtest entries; the counts live in one place: [Test suites](README.md#test-suites). Plain
+  `ctest` and `verify`/`verify-full` run unfiltered `ctest` and include slow tests.
 - **Validation stays on.** `VK_LAYER_KHRONOS_validation` is on by default; `--no-validation` is
   interactive-only and never used in tests, captures or gates. A VUID is a defect to fix.
 - `ctest -LE analysis` runs the test suites only; `ctest -L analysis` runs the source checks
