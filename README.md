@@ -553,7 +553,8 @@ gtest discovery files `build/tests/hyperion_*_tests_*_tests.cmake` and the `add_
   filter keeps **22 gtest entries**: the 3 other `SamplingPlan` tests, 13 module tests and the
   6 integration tests.
 - `CMakeLists.txt` adds the check entries with the label `analysis`: `test_tidy`, `test_arch` and
-  `test_docs_refs` in every checkout (their engines are vendored in `tools/`), and `test_dead`
+  `test_docs_refs` in every checkout (their engines are vendored in `tools/`), `test_mermaid` where
+  Node and the Mermaid install exist (`npm ci` in `tools/mermaid`), and `test_dead`
   only where the sibling repositories exist next to this one. None of them matches the filter.
 - `ctest -E "Sms|Photon"` is therefore **25 entries without `test_dead` and 26 with it**;
   `SamplingPlan` run directly adds the 2 `SamplingPlan.Photon*` tests, so the non-long selection
