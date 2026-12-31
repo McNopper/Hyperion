@@ -7,6 +7,7 @@ fit into the test workflow is described in [README.md, Tests](../README.md#tests
 | Script | Purpose | Writes |
 |--------|---------|--------|
 | `check_arch.py` | Checks the include graph of `src/` against the contract in [ARCHITECTURE.md](../ARCHITECTURE.md) | Nothing, except with `--diagram` or `--derive --out` |
+| `check_docs_refs.py` | Checks every tracked Markdown file: relative links and, with `--strict`, backticked repository paths must resolve in the clean checkout | Nothing |
 | `check_dead.py` | Finds dead code: orphan headers, never-compiled sources, unused `FetchContent` declarations | Nothing |
 | `check_tidy.py` | Runs clang-tidy in parallel over the translation units and classifies the findings | A log file next to the compile database |
 | `coverage.py` | Builds an instrumented tree, runs the test suites and reports the source coverage of `src/` | The coverage build directory |
@@ -55,8 +56,26 @@ Exit codes: `0` clean, `1` violations, `2` the contract or the invocation has an
 unknown or duplicate knob, an edge to an undeclared module, a missing `arch` block), `77`
 nothing to scan.
 
-ctest registers the same command as `test_arch` (label `analysis`) where the check-arch engine
-is installed in the user profile.
+ctest registers the same command as `test_arch` (label `analysis`) in every checkout; the
+CI lint job runs it too. The engine is vendored, so no per-user installation is needed.
+
+## check_docs_refs.py
+
+The documentation-reference check, the same vendored engine in every repository of the family.
+It reads every tracked Markdown file and reports a relative link whose target resolves to no
+file; with `--strict` a backticked, path-like token that names no tracked file is a finding as
+well. The truth is the clean checkout (`git ls-files`); the settings are in
+`.check-docs-refs.toml` at the repository root.
+
+```powershell
+python tools/check_docs_refs.py . --strict
+python tools/check_docs_refs.py . --local      # accept generated artifacts in the working tree
+```
+
+Output: one line per finding, then `checked <n> documents, <n> findings, <n> warnings`.
+
+Exit codes: `0` clean, `2` findings, `1` usage or I/O error. ctest registers the same command as
+`test_docs_refs` (label `analysis`) in every checkout; the CI lint job runs it too.
 
 ## check_dead.py
 

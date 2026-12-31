@@ -778,8 +778,9 @@ the sources; `ctest -L analysis` runs them alone.
 | Check | Invocation | What it reports |
 |-------|-------------|-----------------|
 | clang-tidy | `python tools/check_tidy.py` (ctest `test_tidy`) | Findings of the checks enabled in `.clang-tidy`, in parallel over the translation units of `build/compile_commands.json`. Findings of the categories `clang-diagnostic`, `clang-analyzer` and `bugprone` fail the run; `modernize`, `performance` and `portability` findings are listed only. |
-| Architecture contract | `python tools/check_arch.py` (ctest `test_arch`) | Whether the include graph of `src/` matches [ARCHITECTURE.md](ARCHITECTURE.md). The test is registered only on machines where the check-arch engine is installed in the user profile. |
-| Dead code | `python tools/check_dead.py` (ctest `test_dead`) | Headers that nobody includes, sources that are neither compiled nor referenced in a CMake file, and `FetchContent` declarations that are never used. The test is registered only where the check-dead engine is installed in the user profile. |
+| Architecture contract | `python tools/check_arch.py` (ctest `test_arch`) | Whether the include graph of `src/` matches [ARCHITECTURE.md](ARCHITECTURE.md). Registered in every checkout (the engine is vendored in `tools/`) and run by the CI lint job. |
+| Documentation references | `python tools/check_docs_refs.py . --strict` (ctest `test_docs_refs`) | A relative link or a backticked repository path in a Markdown file that resolves to no tracked file. Registered in every checkout and run by the CI lint job. |
+| Dead code | `python tools/check_dead.py` (ctest `test_dead`) | Headers that nobody includes, sources that are neither compiled nor referenced in a CMake file, and `FetchContent` declarations that are never used. The test is registered where the sibling checkouts exist next to the repository; a checkout without siblings skips it. |
 | Formatting | `cmake --build build --target format-check` | clang-format differences (`format` applies them). |
 
 The CMake targets `verify` (build and test) and `verify-full` (verify, `format-check`, `tidy`
