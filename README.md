@@ -858,6 +858,9 @@ Scenes live in the `Aether/assets/` directory. A bare scene name selects `<name>
 | [Slang](https://shader-slang.com/) | Shader language |
 | [Google Test](https://github.com/google/googletest) | Testing |
 
+The `version` in `vcpkg.json` is the manifest's own version, not the project version; it is
+not kept in step with `project(... VERSION)`.
+
 ---
 
 ## References
