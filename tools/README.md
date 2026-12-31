@@ -2,7 +2,7 @@
 
 The scripts in this directory check and support the repository. The Python scripts need
 Python 3 and read the repository only, except where the table says otherwise. How the checks
-fit into the test workflow is described in [README.md, Tests](../README.md#tests).
+fit into the test workflow is described in [README.md, Testing](../README.md#testing).
 
 | Script | Purpose | Writes |
 |--------|---------|--------|
@@ -18,7 +18,12 @@ fit into the test workflow is described in [README.md, Tests](../README.md#tests
 
 ---
 
-## check_arch.py
+## Repository checks
+
+The five scripts of this section are the repository checks that every repository of the family
+carries; the tools specific to Hyperion follow after them.
+
+### check_arch.py
 
 The architecture check. The `arch` block of [ARCHITECTURE.md](../ARCHITECTURE.md) declares
 layers, modules and the permitted includes; the script extracts the include graph of `src/` and
@@ -59,7 +64,7 @@ nothing to scan.
 ctest registers the same command as `test_arch` (label `analysis`) in every checkout; the
 CI lint job runs it too. The engine is vendored, so no per-user installation is needed.
 
-## check_docs_refs.py
+### check_docs_refs.py
 
 The documentation-reference check, the same vendored engine in every repository of the family.
 It reads every tracked Markdown file and reports a relative link whose target resolves to no
@@ -77,7 +82,7 @@ Output: one line per finding, then `checked <n> documents, <n> findings, <n> war
 Exit codes: `0` clean, `2` findings, `1` usage or I/O error. ctest registers the same command as
 `test_docs_refs` (label `analysis`) in every checkout; the CI lint job runs it too.
 
-## check_dead.py
+### check_dead.py
 
 The dead-code check. It looks for three kinds of findings:
 
@@ -111,7 +116,7 @@ case gets a line in `tools/check_dead.exceptions`:
 <check> <path or name> <reason>
 ```
 
-## check_tidy.py
+### check_tidy.py
 
 Runs clang-tidy over every project translation unit listed in the compile database, in
 parallel, and classifies the findings by the categories configured in `.clang-tidy`: the checks
@@ -140,7 +145,7 @@ database).
 Exit codes: `0` clean, `1` findings of an error category, `77` clang-tidy or the compile
 database is missing (ctest then reports `test_tidy` as skipped).
 
-## coverage.py
+### coverage.py
 
 Builds an instrumented copy of the project, runs the test suites with profiling enabled, and
 prints the coverage report of `src/`. It needs a Clang toolchain with `llvm-profdata` and

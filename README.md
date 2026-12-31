@@ -7,21 +7,21 @@ Vulkan path tracer for OpenPBR.
 > *[Hyperion](https://en.wikipedia.org/wiki/Hyperion_(mythology)) — Titan of heavenly light, father of Helios, Selene and Eos.*
 
 Hyperion is a GPU path tracer built on Vulkan 1.4 KHR ray tracing. It implements the
-[OpenPBR Surface v1.1.2](https://academysoftwarefoundation.github.io/OpenPBR/) material model and
+[OpenPBR Surface 1.1.2](https://academysoftwarefoundation.github.io/OpenPBR/) material model and
 renders a physically correct, linearly encoded HDR image. It is the reference renderer of the
-repository family it belongs to: the images it produces are the ground truth that the real-time
+family it belongs to: the images it produces are the ground truth that the real-time
 renderer Theia is measured against.
 
 This page is the entry point to the documentation.
 
 | Document | Content |
 |----------|---------|
-| [README.md](README.md) | This page: what Hyperion is, how it works, how to build, run, test and change it |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Hyperion's detailed design (layers, the frame, the GPU scene, the host wiring) and the architecture contract that `tools/check_arch.py` checks the code against. The architecture of the whole engine is in [Harmonia's ARCHITECTURE.md](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md) |
-| [PLAN.md](PLAN.md) | Known limitations, what comes next, the release process, the release history |
+| [README.md](README.md) | The reference for people: what Hyperion is, how it works, how to build, run, test and change it |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | The detailed design and the module contract: Hyperion's layers, the frame, the GPU scene and the host wiring, and the contract that `tools/check_arch.py` checks the code against. The architecture of the whole engine is in [Harmonia's ARCHITECTURE.md](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md) |
+| [PLAN.md](PLAN.md) | Open work, known limitations, the release process, the release history |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | Notes of the most recent releases |
-| [tools/README.md](tools/README.md) | The scripts in `tools/`: purpose, invocation, output |
-| [AGENTS.md](AGENTS.md) | Short orientation for coding tools that read a repository description automatically |
+| [tools/README.md](tools/README.md) | Every tool in `tools/`: purpose, invocation, output |
+| [AGENTS.md](AGENTS.md) | The orientation for coding agents |
 
 ---
 
@@ -102,12 +102,13 @@ Archive (ORCA), licensed under CC BY 4.0.
 
 ## Architecture
 
-Hyperion is one of five repositories that form a rendering engine: slang-math (the math library),
-Aether (the file formats), Harmonia (the shared Vulkan library), Hyperion (this repository, the
-offline path tracer and reference renderer) and Theia (the real-time renderer). Dependencies point
-one way only, slang-math → Aether → Harmonia → Hyperion and Theia; the two renderers never depend
-on each other. The whole engine — its system architecture, software architecture and the host
-contract a renderer plugs into — is described once, top-down with static and dynamic views, in
+Hyperion is one of five repositories that form the engine: slang-math (the header-only math
+library), Aether (the file-format library), Harmonia (the shared Vulkan library), Hyperion (this
+repository, the offline path tracer and the reference renderer) and Theia (the real-time
+renderer). Dependencies point one way only, slang-math → Aether → Harmonia → Hyperion and Theia;
+the two renderers never depend on each other. The whole engine — its system architecture, software
+architecture and the host contract a renderer plugs into — is described once, top-down with static
+and dynamic views, in
 [Harmonia's ARCHITECTURE.md](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md).
 Hyperion's own detailed design (layers, what a frame records, the GPU scene, the host wiring) is
 in [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -141,7 +142,7 @@ Hyperion consumes Aether and Harmonia through CMake `FetchContent`, pinned to re
 (`project(hyperion VERSION 1.3.0)`); its release commit pins Aether and Harmonia `GIT_TAG` to
 `v1.3.0-pre-alpha` (slang-math `v1.0.0-pre-alpha` via Harmonia; GoogleTest `v1.15.2`). The
 executable is a thin subclass of Harmonia's application host
-`harmonia::app::App`. The host owns the window, swapchain, HDR target, accumulation, tonemapping,
+`harmonia::app::App`. The host owns the window, swapchain, HDR target, accumulation, tone mapping,
 presentation and scene loading; Hyperion plugs its renderer in through the
 `harmonia::app::IRenderer` interface.
 
@@ -149,20 +150,6 @@ Hyperion provides its own GPU scene layout for ray tracing: index buffers, one b
 acceleration structure (BLAS) per mesh and one top-level acceleration structure (TLAS) for the
 scene. Theia uses a different, meshlet-based layout. Only code that is identical for both
 renderers lives in Harmonia, and Hyperion never includes Theia's code.
-
-### Repository layout
-
-| Path | Content |
-|------|---------|
-| `shaders/` | The ray-tracing shaders: `raygen.slang` (ray generation and path loop), `common.slang` (bindings and ray payload), `closesthit.slang` (surface shading; `closesthit_pf.slang` is its variant for `VK_KHR_ray_tracing_position_fetch`), `miss.slang`, `shadow_miss.slang`, `anyhit.slang` (shadow opacity), `intersection.slang` (analytic spheres), `texsampler.slang` (texture fetch), and the specular manifold sampling adapters `sms_scene.slang`, `sms_sample.slang`, `sms_prior_build.slang`, `sms_resolve.slang` |
-| `src/hyperion/ShaderPaths.hpp` | File names of the compiled shader stages |
-| `src/hyperion/scene/` | `Scene`: the GPU scene layout (index buffers, instances, emissive-triangle list) and the TLAS |
-| `src/hyperion/renderer/` | `PathTracer` (per-frame recording, manifold-sampling queue), `ShaderBindingTable`, `SamplingPlan` (how `--spp` maps to frames) |
-| `src/demo/` | `Application`, the host subclass that parses the command line and wires scene, camera and animation to the renderer, and `main.cpp` |
-| `tests/` | Unit, module and integration tests, and an SDL/Vulkan start-up diagnostic |
-| `tools/` | Checks and helper scripts, see [tools/README.md](tools/README.md) |
-
-Hyperion's classes live in `namespace hyperion`; shared classes live in `namespace harmonia`.
 
 ---
 
@@ -175,14 +162,14 @@ Hyperion's classes live in `namespace hyperion`; shared classes live in `namespa
 - Next-event estimation for emissive triangles, emissive analytic spheres, the environment map,
   and the scene's analytic point, spot, directional and rectangular lights, with multiple
   importance sampling between light sampling and BSDF sampling.
-- OpenPBR Surface v1.1.2 through the shared Harmonia BSDF: thin-film iridescence, dispersion,
+- OpenPBR Surface 1.1.2 through the shared Harmonia BSDF: thin-film iridescence, dispersion,
   coat, fuzz, and subsurface and transmission rendered as a volumetric random walk.
 - Image-based lighting with importance sampling of the environment map.
 - Analytic spheres traced by a procedural intersection shader.
 - Cut-out opacity with matching transparent shadows; opacity micromaps
   (`VK_EXT_opacity_micromap`) when the device supports them.
 - Specular manifold sampling for caustics of planar mirrors and closed smooth glass.
-- Headless capture to a scene-referred EXR plus a tonemapped PNG; interactive window with
+- Headless capture to a scene-referred EXR plus a tone-mapped PNG; interactive window with
   progressive accumulation.
 - Animation: per-frame deformation (skinning, morph targets), TLAS refit, a camera bound to an
   animated node, and sequence rendering.
@@ -240,7 +227,7 @@ The camera comes from the scene's `[camera]` table, assembled by Harmonia's `Cam
 |----------|--------|----------|
 | Projection | `vertical_field_of_view` in the camera table or camera preset | Vertical field of view in degrees; 39.1° when the scene sets none. Near and far planes are derived from the camera-to-target distance. |
 | Exposure | `ev100` in the camera table or preset | Every sample's radiance is multiplied by `1 / (1.2 × 2^EV100)`. Without `ev100` the default physical camera applies: f/8, 1/100 s, ISO 100. |
-| Thin lens | `lens_radius` and `focus_distance` in the `[camera]` table or a camera preset | A positive `lens_radius` (metres) samples a point on a disk of radius `lensRadius` and aims the ray at the focal point at distance `focusDistance` (`focus_distance`, default camera-to-target distance). `lens_radius` 0 or absent keeps the pinhole camera. The Blender exporter writes both keys when Blender's depth of field is enabled with a positive f-stop. |
+| Thin lens | `lens_radius` and `focus_distance` in the `[camera]` table or a camera preset | A positive `lens_radius` (meters) samples a point on a disk of radius `lensRadius` and aims the ray at the focal point at distance `focusDistance` (`focus_distance`, default camera-to-target distance). `lens_radius` 0 or absent keeps the pinhole camera. The Blender exporter writes both keys when Blender's depth of field is enabled with a positive f-stop. |
 
 ### Direct lighting
 
@@ -322,7 +309,7 @@ medium, every following ray is a medium segment until the path leaves the object
   performs a scattering event: a Henyey–Greenstein phase function whose mean cosine is
   `subsurface_scatter_anisotropy`, with Russian roulette on the walk's throughput.
 - If it hits geometry, the closest-hit shader resolves a boundary crossing: Beer–Lambert
-  transmittance for the distance travelled, then a Fresnel-weighted choice between leaving the
+  transmittance for the distance traveled, then a Fresnel-weighted choice between leaving the
   object (refraction with the inverted relative IOR) and internal reflection, including total
   internal reflection.
 
@@ -465,7 +452,7 @@ Hyperion uses these topics unchanged. They are described once in the repository 
 
 | Topic | Summary | Reference |
 |-------|---------|-----------|
-| Material model | OpenPBR Surface v1.1.2 is implemented once in `Harmonia/shaders/bsdf.slang` and `Harmonia/shaders/bsdf_shared.slang` and used identically by both renderers: layer stack, conductor and dielectric Fresnel, thin-film iridescence, fuzz, the dielectric sidedness rule and the transmission tint semantics. | [Harmonia README, Material model](https://github.com/McNopper/Harmonia/blob/main/README.md#material-model--openpbr-surface-v112) |
+| Material model | OpenPBR Surface 1.1.2 is implemented once in `Harmonia/shaders/bsdf.slang` and `Harmonia/shaders/bsdf_shared.slang` and used identically by both renderers: layer stack, conductor and dielectric Fresnel, thin-film iridescence, fuzz, the dielectric sidedness rule and the transmission tint semantics. | [Harmonia README, Material model](https://github.com/McNopper/Harmonia/blob/main/README.md#material-model--openpbr-surface-v112) |
 | Surface estimator and shared shaders | Next-event estimation, BSDF sampling and Russian roulette in `Harmonia/shaders/path_integrator.slang`; the manifold-sampling solver in the shared modules of `Harmonia/shaders/`, included through `Harmonia/shaders/sms_compute.slang`. | [Harmonia README, Shared shaders](https://github.com/McNopper/Harmonia/blob/main/README.md#shared-shaders) |
 | Common command-line flags | Harmonia's `CliParser` parses the flags shared by both renderers (scene selection, output, resolution, validation, `--aov`, random seed, sequence capture). | [Harmonia README, Command-line flags](https://github.com/McNopper/Harmonia/blob/main/README.md#command-line-flags) |
 | Frame processing and capture contract | The host submits a frame, drains the renderer's continuations until the frame is ready, then runs accumulation and tone mapping; a capture under `--output` is the raw scene-referred result without the denoiser. | [Harmonia README, How a frame is rendered](https://github.com/McNopper/Harmonia/blob/main/README.md#how-a-frame-is-rendered), [Harmonia ARCHITECTURE.md, Logical frame completion](https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#dynamic-view-of-the-logical-frame-completion) |
@@ -475,42 +462,19 @@ Hyperion uses these topics unchanged. They are described once in the repository 
 
 ---
 
-## Scenes
+## Repository layout
 
-Scenes are TOML files parsed by Aether: a `<name>.scene.toml` references OpenPBR material
-libraries (`<name>.materials.toml`), OBJ geometry and presets for the camera, render settings and
-tonemapper. The format is documented in the
-[Aether README](https://github.com/McNopper/Aether/blob/main/README.md#file-format-reference).
-The following points matter for every Hyperion scene:
+| Path | Content |
+|------|---------|
+| `shaders/` | The ray-tracing shaders: `raygen.slang` (ray generation and path loop), `common.slang` (bindings and ray payload), `closesthit.slang` (surface shading; `closesthit_pf.slang` is its variant for `VK_KHR_ray_tracing_position_fetch`), `miss.slang`, `shadow_miss.slang`, `anyhit.slang` (shadow opacity), `intersection.slang` (analytic spheres), `texsampler.slang` (texture fetch), and the specular manifold sampling adapters `sms_scene.slang`, `sms_sample.slang`, `sms_prior_build.slang`, `sms_resolve.slang` |
+| `src/hyperion/ShaderPaths.hpp` | File names of the compiled shader stages |
+| `src/hyperion/scene/` | `Scene`: the GPU scene layout (index buffers, instances, emissive-triangle list) and the TLAS |
+| `src/hyperion/renderer/` | `PathTracer` (per-frame recording, manifold-sampling queue), `ShaderBindingTable`, `SamplingPlan` (how `--spp` maps to frames) |
+| `src/demo/` | `Application`, the host subclass that parses the command line and wires scene, camera and animation to the renderer, and `main.cpp` |
+| `tests/` | Unit, module and integration tests, and an SDL/Vulkan start-up diagnostic |
+| `tools/` | Checks and helper scripts, see [tools/README.md](tools/README.md) |
 
-| Point | Detail |
-|-------|--------|
-| Camera placement is mandatory | The `[camera]` table needs a translation and a rotation, inline or through a camera preset that carries both. The shared scene loader rejects a scene without them and names the missing part; there is no default view. A preset that only sets the field of view and `ev100` does not satisfy the requirement. |
-| Sample count and depth | `[render]` `samples_per_pixel` and `max_depth`, inline or through a render preset, are the defaults for `--spp` and `--depth`. |
-| Environment lighting | `[render]` `environment_map` names an equirectangular OpenEXR panorama; `environment_unit_nits` scales it (cd/m² per EXR unit). `environment_rotation` is a normalized xyzw map-local-to-world rotation: lookup/PDF directions use its inverse and CDF-sampled directions use it directly. |
-| Working color space | `[render]` `working_color_space` selects the scene-referred space, `lin_rec2020_scene` (default) or `lin_rec709_scene`. Assets are converted on load. |
-| Geometry | OBJ files contribute geometry only; materials are assigned in the scene file. |
-| Matte holdouts | `matte = true` on an instance/node makes opaque geometry black to primary camera rays while retaining secondary and shadow visibility. Partial opacity is rejected. |
-| OBJ winding | Faces must be wound outward (counter-clockwise seen from outside). Emissive-triangle normals derive from the winding, and back-facing emitters are skipped by NEE, so an inward-wound object renders black. |
-| Assets directory | Hyperion reads scenes from the `Aether/assets/` directory, whose path is compiled into the executable as `HYPERION_ASSETS_DIR`. |
-
-The assets directory is the Aether checkout that CMake resolved: by default the `FetchContent`
-clone under `build/_deps/aether-src/`, otherwise the directory given to
-`FETCHCONTENT_SOURCE_DIR_AETHER`. Editing a scene in a different Aether working tree has no
-effect on a render until that tree is the one the build uses. The symptom is two "different"
-renders that are byte-identical.
-
-### Color and output
-
-Rendering is scene-referred: every value in the HDR target is linear radiance in the working
-color space. Tone mapping (AgX, ACES, Reinhard or Hable, selected per scene in the `[tonemap]`
-table) and the display output (SDR, HDR10 or scRGB, negotiated with the swapchain) are shared
-Harmonia stages.
-
-| Output | Content |
-|--------|---------|
-| EXR | The scene-referred, untonemapped, accumulated frame, tagged with the working color space. This is the file for every comparison. |
-| PNG | The same frame after the GPU tone mapper that the interactive window uses. |
+Hyperion's classes live in `namespace hyperion`; shared classes live in `namespace harmonia`.
 
 ---
 
@@ -561,6 +525,81 @@ compiled at build time by Harmonia's `compile_slang_shaders` CMake function into
 `build/shaders/*.spv`, next to Harmonia's own shaders. The executable is `build/hyperion.exe`
 on Windows and `build/hyperion` on Linux and loads its shaders from the shader directory
 compiled into it (`HYPERION_SHADER_DIR`).
+
+---
+
+## Testing
+
+### Test suites
+
+All suites use Google Test and need a GPU except the unit suite. Every test is registered with
+`RUN_SERIAL`, so `ctest -j` cannot parallelize them.
+
+```powershell
+ctest --test-dir build --output-on-failure   # all registered tests (runs slow Sms/Photon fixtures too!)
+ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (24 entries on v1.3.0-pre-alpha)
+build/tests/hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*   # 5/5 SamplingPlan tests directly
+```
+
+The slow `Sms`/`Photon` fixture families are **on demand only** (bug investigation or explicit owner
+request; owner policy 2026-12-19) and **never a release gate**; they are not executed for releases or
+default verification. The non-long verification selection on v1.3.0-pre-alpha is:
+
+- `ctest -E "Sms|Photon"` — **24/24 ctest entries** pass (includes `test_tidy`, `test_arch` and the 3
+  `SamplingPlan` tests without `Photon` in their name); plus
+- `SamplingPlan` run directly (`hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*`) — **5/5**
+  pass, adding the 2 pure-CPU `SamplingPlan.Photon*` tests that the `Photon` name filter excludes;
+- together **26 unique non-long tests, 0 failures** (validation layers on). OpenPBR conformance of
+  the shared BSDF runs on GPU in Harmonia's real-shader suites.
+
+| Executable | Sources | Covers |
+|------------|---------|--------|
+| `hyperion_unit_tests` | `tests/unit/test_sampling_plan.cpp` | The sample-count plan. Shared BSDF OpenPBR conformance runs on GPU in Harmonia's `harmonia_component_tests` (`OpenPbrConf_*`, `BsdfSamplerConsistency_*`, `AovLightPass_*`, `BumpTerminatorFixture.*`). |
+| `hyperion_module_tests` | `tests/module/` | Scene build (BLAS and TLAS for meshes, spheres and instances), animated TLAS refit, shader-binding-table compliance, frame sampling (the ray-generation shader writes only the current frame; the shared accumulation is the only history owner), the manifold-sampling scene reader and its end-to-end fixtures. |
+| `hyperion_integration_tests` | `tests/integration/` | A start-up smoke test, a Cornell-box render that must be non-black, capture distance-haze checks (`test_capture_haze.cpp`), and the capture sampling contract (sample budget, reproducibility per seed, refusal of a multi-sample capture without accumulation). |
+| `hyperion_diag` | `tests/diag/test_sdl_vulkan_init.cpp` | Not a test: a stand-alone program that initializes the Vulkan loader, SDL3, a hidden window, a Vulkan instance and a surface, and enumerates the physical devices, printing a `DIAG:` line for every step (`all steps passed` at the end). It locates a start-up crash without the renderer. |
+
+A single test can be run directly, for example
+`build/tests/hyperion_module_tests.exe --gtest_filter=FrameSamplingFixture.*`.
+
+### Static analysis
+
+`ctest -LE analysis` runs the test suites only. The tests labeled `analysis` are checks over
+the sources; `ctest -L analysis` runs them alone.
+
+| Check | Invocation | What it reports |
+|-------|-------------|-----------------|
+| clang-tidy | `python tools/check_tidy.py` (ctest `test_tidy`) | Findings of the checks enabled in `.clang-tidy`, in parallel over the translation units of `build/compile_commands.json`. Findings of the categories `clang-diagnostic`, `clang-analyzer` and `bugprone` fail the run; `modernize`, `performance` and `portability` findings are listed only. |
+| Architecture contract | `python tools/check_arch.py` (ctest `test_arch`) | Whether the include graph of `src/` matches [ARCHITECTURE.md](ARCHITECTURE.md). Registered in every checkout (the engine is vendored in `tools/`) and run by the CI lint job. |
+| Documentation references | `python tools/check_docs_refs.py . --strict` (ctest `test_docs_refs`) | A relative link or a backticked repository path in a Markdown file that resolves to no tracked file. Registered in every checkout and run by the CI lint job. |
+| Dead code | `python tools/check_dead.py` (ctest `test_dead`) | Headers that nobody includes, sources that are neither compiled nor referenced in a CMake file, and `FetchContent` declarations that are never used. The test is registered where the sibling checkouts exist next to the repository; a checkout without siblings skips it. |
+| Formatting | `cmake --build build --target format-check` | clang-format differences (`format` applies them). |
+
+The CMake targets `verify` (build and test) and `verify-full` (verify, `format-check`, `tidy`
+and `cppcheck`) run the checks together. Both invoke **unfiltered `ctest`**, so they execute the
+on-demand `Sms`/`Photon` fixtures too; for the non-long release selection run `ctest -E "Sms|Photon"`
+plus `SamplingPlan` directly and run `format-check`, `tidy` and `cppcheck` as separate targets.
+`cppcheck-strict` and `cppcheck-xml` are the exhaustive and the machine-readable cppcheck profiles.
+
+Two further configurations exist for Clang and GCC builds only:
+
+| Configuration | Command | Purpose |
+|---------------|---------|---------|
+| Sanitizers | `-DHYPERION_SANITIZER=address`, `undefined` or `thread` | Run the suites under a sanitizer. |
+| Coverage | `-DHYPERION_COVERAGE=ON` in a separate build directory such as `build/coverage`, then `python tools/coverage.py` | Source coverage of `src/` under the test suites. Not part of CI, because CI has no GPU. |
+
+### Continuous integration
+
+`.github/workflows/build.yml` runs on pushes to `main`, on pull requests that target `main`,
+and on manual dispatch.
+
+| Job | Runner | Content |
+|-----|--------|---------|
+| `lint` | `ubuntu-latest` | Blocking: clang-format 22.1.3 over the C++ sources of `src/` and `tests/`; cppcheck over `src/` (no `error` severity allowed); ruff and bandit over `tools/`; actionlint and yamllint over the workflows. |
+| `build` | `windows-latest` and `ubuntu-26.04` | Configures (clang-cl on Windows, g++ on Linux) and builds against the `main` branches of the sibling repositories; the two manifold-sampling development branches use the matching Harmonia branch. The test suites are not run: they need a GPU and stay a local activity. |
+
+A change to the Python or workflow files should pass the same lint commands locally before it
+is pushed.
 
 ---
 
@@ -723,6 +762,45 @@ correlation 0.81), and a sharp frame against a shuttered one does not.
 
 ---
 
+## Scenes
+
+Scenes are TOML files parsed by Aether: a `<name>.scene.toml` references OpenPBR material
+libraries (`<name>.materials.toml`), OBJ geometry and presets for the camera, render settings and
+tone mapper. The format is documented in the
+[Aether README](https://github.com/McNopper/Aether/blob/main/README.md#file-format-reference).
+The following points matter for every Hyperion scene:
+
+| Point | Detail |
+|-------|--------|
+| Camera placement is mandatory | The `[camera]` table needs a translation and a rotation, inline or through a camera preset that carries both. The shared scene loader rejects a scene without them and names the missing part; there is no default view. A preset that only sets the field of view and `ev100` does not satisfy the requirement. |
+| Sample count and depth | `[render]` `samples_per_pixel` and `max_depth`, inline or through a render preset, are the defaults for `--spp` and `--depth`. |
+| Environment lighting | `[render]` `environment_map` names an equirectangular OpenEXR panorama; `environment_unit_nits` scales it (cd/m² per EXR unit). `environment_rotation` is a normalized xyzw map-local-to-world rotation: lookup/PDF directions use its inverse and CDF-sampled directions use it directly. |
+| Working color space | `[render]` `working_color_space` selects the scene-referred space, `lin_rec2020_scene` (default) or `lin_rec709_scene`. Assets are converted on load. |
+| Geometry | OBJ files contribute geometry only; materials are assigned in the scene file. |
+| Matte holdouts | `matte = true` on an instance/node makes opaque geometry black to primary camera rays while retaining secondary and shadow visibility. Partial opacity is rejected. |
+| OBJ winding | Faces must be wound outward (counter-clockwise seen from outside). Emissive-triangle normals derive from the winding, and back-facing emitters are skipped by NEE, so an inward-wound object renders black. |
+| Assets directory | Hyperion reads scenes from the `Aether/assets/` directory, whose path is compiled into the executable as `HYPERION_ASSETS_DIR`. |
+
+The assets directory is the Aether checkout that CMake resolved: by default the `FetchContent`
+clone under `build/_deps/aether-src/`, otherwise the directory given to
+`FETCHCONTENT_SOURCE_DIR_AETHER`. Editing a scene in a different Aether working tree has no
+effect on a render until that tree is the one the build uses. The symptom is two "different"
+renders that are byte-identical.
+
+### Color and output
+
+Rendering is scene-referred: every value in the HDR target is linear radiance in the working
+color space. Tone mapping (AgX, ACES, Reinhard or Hable, selected per scene in the `[tonemap]`
+table) and the display output (SDR, HDR10 or scRGB, negotiated with the swapchain) are shared
+Harmonia stages.
+
+| Output | Content |
+|--------|---------|
+| EXR | The scene-referred, accumulated frame, not tone-mapped, tagged with the working color space. This is the file for every comparison. |
+| PNG | The same frame after the GPU tone mapper that the interactive window uses. |
+
+---
+
 ## Test scenes
 
 Scenes live in the `Aether/assets/` directory. A bare scene name selects `<name>.scene.toml`.
@@ -733,81 +811,6 @@ Scenes live in the `Aether/assets/` directory. A bare scene name selects `<name>
 | Material fixtures | `openpbr_metals`, `openpbr_dielectrics`, `openpbr_coat`, `openpbr_fuzz`, `openpbr_specular`, `openpbr_organics`, `openpbr_thinfilm`, `openpbr_advanced`; `shaderball_base`, `shaderball_metal`, `shaderball_coat`, `shaderball_fuzz`, `shaderball_specular`, `shaderball_opacity`, `shaderball_subsurface`, `shaderball_thinfilm`, `shaderball_transmission`, `shaderball_emission`, `shaderball_checker` | 64 to 256 samples per pixel, image-based lighting | One material feature each. `shaderball_checker` shows the same opacity mask with and without an opacity micromap. |
 | Showcases | `shader_ball`, `dragon_teapot`, `bunny_shaderball`, `camera_suzanne`, `ABeautifulGame` | 256 samples per pixel, 12 or 16 bounces | `ABeautifulGame` is by far the most expensive scene; use it for gallery renders only, not for iteration. |
 | Animation | `camera_orbit`, `camera_static`, `skinned`, `skinned_pose`, `skinned_dqs`, `skinned_orbit` | | A camera bound to an animated node, a camera bound to a static node, linear-blend and dual-quaternion skinning, morph targets. |
-
----
-
-## Tests
-
-### Test suites
-
-All suites use Google Test and need a GPU except the unit suite. Every test is registered with
-`RUN_SERIAL`, so `ctest -j` cannot parallelize them.
-
-```powershell
-ctest --test-dir build --output-on-failure   # all registered tests (runs slow Sms/Photon fixtures too!)
-ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (24 entries on v1.3.0-pre-alpha)
-build/tests/hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*   # 5/5 SamplingPlan tests directly
-```
-
-The slow `Sms`/`Photon` fixture families are **on demand only** (bug investigation or explicit owner
-request; owner policy 2026-12-19) and **never a release gate**; they are not executed for releases or
-default verification. The non-long verification selection on v1.3.0-pre-alpha is:
-
-- `ctest -E "Sms|Photon"` — **24/24 ctest entries** pass (includes `test_tidy`, `test_arch` and the 3
-  `SamplingPlan` tests without `Photon` in their name); plus
-- `SamplingPlan` run directly (`hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*`) — **5/5**
-  pass, adding the 2 pure-CPU `SamplingPlan.Photon*` tests that the `Photon` name filter excludes;
-- together **26 unique non-long tests, 0 failures** (validation layers on). OpenPBR conformance of
-  the shared BSDF runs on GPU in Harmonia's real-shader suites.
-
-| Executable | Sources | Covers |
-|------------|---------|--------|
-| `hyperion_unit_tests` | `tests/unit/test_sampling_plan.cpp` | The sample-count plan. Shared BSDF OpenPBR conformance runs on GPU in Harmonia's `harmonia_component_tests` (`OpenPbrConf_*`, `BsdfSamplerConsistency_*`, `AovLightPass_*`, `BumpTerminatorFixture.*`). |
-| `hyperion_module_tests` | `tests/module/` | Scene build (BLAS and TLAS for meshes, spheres and instances), animated TLAS refit, shader-binding-table compliance, frame sampling (the ray-generation shader writes only the current frame; the shared accumulation is the only history owner), the manifold-sampling scene reader and its end-to-end fixtures. |
-| `hyperion_integration_tests` | `tests/integration/` | A start-up smoke test, a Cornell-box render that must be non-black, capture distance-haze checks (`test_capture_haze.cpp`), and the capture sampling contract (sample budget, reproducibility per seed, refusal of a multi-sample capture without accumulation). |
-| `hyperion_diag` | `tests/diag/test_sdl_vulkan_init.cpp` | Not a test: a stand-alone program that initializes the Vulkan loader, SDL3, a hidden window, a Vulkan instance and a surface, and enumerates the physical devices, printing a `DIAG:` line for every step (`all steps passed` at the end). It locates a start-up crash without the renderer. |
-
-A single test can be run directly, for example
-`build/tests/hyperion_module_tests.exe --gtest_filter=FrameSamplingFixture.*`.
-
-### Static analysis
-
-`ctest -LE analysis` runs the test suites only. The tests labelled `analysis` are checks over
-the sources; `ctest -L analysis` runs them alone.
-
-| Check | Invocation | What it reports |
-|-------|-------------|-----------------|
-| clang-tidy | `python tools/check_tidy.py` (ctest `test_tidy`) | Findings of the checks enabled in `.clang-tidy`, in parallel over the translation units of `build/compile_commands.json`. Findings of the categories `clang-diagnostic`, `clang-analyzer` and `bugprone` fail the run; `modernize`, `performance` and `portability` findings are listed only. |
-| Architecture contract | `python tools/check_arch.py` (ctest `test_arch`) | Whether the include graph of `src/` matches [ARCHITECTURE.md](ARCHITECTURE.md). Registered in every checkout (the engine is vendored in `tools/`) and run by the CI lint job. |
-| Documentation references | `python tools/check_docs_refs.py . --strict` (ctest `test_docs_refs`) | A relative link or a backticked repository path in a Markdown file that resolves to no tracked file. Registered in every checkout and run by the CI lint job. |
-| Dead code | `python tools/check_dead.py` (ctest `test_dead`) | Headers that nobody includes, sources that are neither compiled nor referenced in a CMake file, and `FetchContent` declarations that are never used. The test is registered where the sibling checkouts exist next to the repository; a checkout without siblings skips it. |
-| Formatting | `cmake --build build --target format-check` | clang-format differences (`format` applies them). |
-
-The CMake targets `verify` (build and test) and `verify-full` (verify, `format-check`, `tidy`
-and `cppcheck`) run the checks together. Both invoke **unfiltered `ctest`**, so they execute the
-on-demand `Sms`/`Photon` fixtures too; for the non-long release selection run `ctest -E "Sms|Photon"`
-plus `SamplingPlan` directly and run `format-check`, `tidy` and `cppcheck` as separate targets.
-`cppcheck-strict` and `cppcheck-xml` are the exhaustive and the machine-readable cppcheck profiles.
-
-Two further configurations exist for Clang and GCC builds only:
-
-| Configuration | Command | Purpose |
-|---------------|---------|---------|
-| Sanitizers | `-DHYPERION_SANITIZER=address`, `undefined` or `thread` | Run the suites under a sanitizer. |
-| Coverage | `-DHYPERION_COVERAGE=ON` in a separate build directory such as `build/coverage`, then `python tools/coverage.py` | Source coverage of `src/` under the test suites. Not part of CI, because CI has no GPU. |
-
-### Continuous integration
-
-`.github/workflows/build.yml` runs on pushes to `main`, on pull requests that target `main`,
-and on manual dispatch.
-
-| Job | Runner | Content |
-|-----|--------|---------|
-| `lint` | `ubuntu-latest` | Blocking: clang-format 22.1.3 over the C++ sources of `src/` and `tests/`; cppcheck over `src/` (no `error` severity allowed); ruff and bandit over `tools/`; actionlint and yamllint over the workflows. |
-| `build` | `windows-latest` and `ubuntu-26.04` | Configures (clang-cl on Windows, g++ on Linux) and builds against the `main` branches of the sibling repositories; the two manifold-sampling development branches use the matching Harmonia branch. The test suites are not run: they need a GPU and stay a local activity. |
-
-A change to the Python or workflow files should pass the same lint commands locally before it
-is pushed.
 
 ---
 
@@ -848,9 +851,9 @@ is pushed.
 | Library | Purpose |
 |---------|---------|
 | [Aether](https://github.com/McNopper/Aether) | Scene and material file formats (`.scene.toml`, `.materials.toml`, OBJ) and the assets; CPU data without GPU dependencies |
-| [Harmonia](https://github.com/McNopper/Harmonia) | Shared Vulkan foundation: application host, device and presentation, color management, tonemapping, accumulation, shared shaders and estimators |
+| [Harmonia](https://github.com/McNopper/Harmonia) | Shared Vulkan foundation: application host, device and presentation, color management, tone mapping, accumulation, shared shaders and estimators |
 | [Vulkan SDK](https://vulkan.lunarg.com/) | Ray-tracing API, Slang compiler, SDL3, volk, VMA |
-| [slang-math](https://github.com/McNopper/slang-math) | Math library, pulled transitively through Harmonia |
+| [slang-math](https://github.com/McNopper/slang-math) | Header-only math library, pulled transitively through Harmonia |
 | [OpenImageIO](https://openimageio.readthedocs.io/) | Image I/O: PNG and JPEG load, EXR load and save with chromaticities (via Harmonia; stb and OpenEXR come with it) |
 | [Slang](https://shader-slang.com/) | Shader language |
 | [Google Test](https://github.com/google/googletest) | Testing |
@@ -872,4 +875,4 @@ Below are the references specific to the path tracer.
 | [Vulkan Specification 1.4](https://registry.khronos.org/vulkan/specs/latest/html/) | `VK_KHR_ray_tracing_pipeline`, `VK_KHR_acceleration_structure`, descriptor indexing, `VK_KHR_ray_tracing_maintenance1` |
 | [Slang Shading Language](https://shader-slang.com/) | `[raypayload]` attribute, `TraceRay`, Vulkan binding attributes |
 | [Wavefront OBJ](http://paulbourke.net/dataformats/obj/) | Geometry-only OBJ import; material directives are ignored |
-| [OpenPBR Surface Specification v1.1.2](https://academysoftwarefoundation.github.io/OpenPBR/) | Material model and parameter naming |
+| [OpenPBR Surface Specification 1.1.2](https://academysoftwarefoundation.github.io/OpenPBR/) | Material model and parameter naming |

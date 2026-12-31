@@ -1,10 +1,10 @@
 # AGENTS.md — Hyperion
 
-Short orientation for coding tools that read a repository description automatically. The
-complete documentation is in [README.md](README.md); each section below points into it.
+Short orientation for coding agents. The reference for people is [README.md](README.md); each
+section below points into it.
 Outstanding work and the release history are in [PLAN.md](PLAN.md).
 
-## What this repo is
+## What this repository is
 
 Hyperion is the offline path tracer and the reference renderer of a five-repository family
 (slang-math → Aether → Harmonia → Hyperion and Theia). Its images are the ground truth that Theia
@@ -78,7 +78,7 @@ Cheap for iteration: the Cornell scenes (`cornell_classic` is the default scene)
 fixtures: `openpbr_*` and `shaderball_*`. Do not use `ABeautifulGame` for iteration; it is
 reserved for gallery renders. Table: [README.md, Test scenes](README.md#test-scenes).
 
-## Build & test
+## Build and test
 
 ```powershell
 cmake --preset win              # or the explicit configure in README.md, Building

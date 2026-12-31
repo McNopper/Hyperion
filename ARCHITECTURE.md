@@ -19,9 +19,9 @@ Aether). It is organized in four layers. Each layer depends only on the layers b
 
 The rules:
 
-- An include may point downwards only: the demo may include every other module, the renderer
+- An include may point downward only: the demo may include every other module, the renderer
   may include the scene and the vocabulary, and the scene may include the vocabulary. An
-  include upwards, or between two modules without an `allow` line, is a violation.
+  include upward, or between two modules without an `allow` line, is a violation.
 - Includes of Harmonia, Aether, slang-math, SDL3, VMA and volk are external and always allowed.
 - Hyperion never depends on Theia. The two renderers are siblings; code that both of them need
   moves down into Harmonia. An include of a `theia/` path is a violation.
@@ -128,7 +128,7 @@ are `hyperion` (the vocabulary), `hyperion/scene`, `hyperion/renderer` and `demo
 
 [harmonia-contract]: https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#the-machine-contract
 
-## The modules and files
+## The modules
 
 | Module | File | Responsibility |
 |--------|------|----------------|
@@ -276,7 +276,7 @@ Not overridden: `App::onBeforeSceneStages()`, `App::onSceneFrameReady()`, `App::
 
 [harmonia-interfaces]: https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#static-view-of-the-interfaces
 
-## Changing the structure
+## Changing the contract
 
 | Change | What to do |
 |--------|------------|
@@ -291,7 +291,7 @@ the procedure and the `--derive` draft, is in [Harmonia's ARCHITECTURE.md][harmo
 Running the check, its output lines and its exit codes are described once, in
 [tools/README.md](tools/README.md).
 
-[harmonia-change]: https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#how-to-change-the-contract
+[harmonia-change]: https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#changing-the-contract
 
 ## Build targets mirror the layers
 
