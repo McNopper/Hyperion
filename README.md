@@ -563,12 +563,12 @@ gtest discovery files `build/tests/hyperion_*_tests_*_tests.cmake` and the `add_
   filter keeps **29 gtest entries**: the 6 other unit tests, 17 module tests and the
   6 integration tests.
 - `CMakeLists.txt` adds the check entries with the label `analysis`: `test_tidy`, `test_arch`,
-  `test_docs_refs`, `test_seams` and `test_check_seams` in every checkout (their engines are
-  vendored in `tools/`), `test_mermaid` where
+  `test_docs_refs`, `test_seams`, `test_check_seams` and `test_check_dead` in every checkout (their
+  engines are vendored in `tools/`), `test_mermaid` where
   Node and the Mermaid install exist (`npm ci` in `tools/mermaid`), and `test_dead`
   only where the sibling repositories exist next to this one. None of them matches the filter.
-- `ctest -E "Sms|Photon"` is therefore **36 entries in a checkout with all seven check entries**
-  (31 without `test_mermaid` and `test_dead`); `SamplingPlan` run directly adds the
+- `ctest -E "Sms|Photon"` is therefore **37 entries in a checkout with all eight check entries**
+  (31 without `test_mermaid`, `test_check_dead` and `test_dead`); `SamplingPlan` run directly adds the
   2 `SamplingPlan.Photon*` tests, so the non-long selection has **38 or 33 unique tests**.
   `ctest -N -E "Sms|Photon"` lists a build exactly.
 - The run of 2027-01-01 passed the non-long selection with 0 failures, validation layers on.
