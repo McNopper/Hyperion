@@ -426,7 +426,12 @@ therefore needs one accumulation per animation time; see
 logical frame: it writes the small camera uniform block, binds the ray-tracing pipeline and the
 descriptor buffers, pushes the frame constants, dispatches the rays and starts the
 manifold-sampling queue. It does not wait for the GPU and reads nothing back; whether the frame
-is finished is queried separately through `frameReady()` after the submission has completed.
+is finished is queried separately through `frameReady()` after the submission has completed. The
+host drains the continuation batches under `HARMONIA_DRAIN_DEADLINE_S` (default 60 s): a queue that
+reports neither completion nor an error by then fails the frame with `VK_TIMEOUT` instead of
+submitting batches forever. A failed frame recording, vertex deformation or TLAS update is latched
+by the application and fails the frame through `captureDiagnosticError()`; no later frame is
+recorded against the failed state.
 
 | Mechanism | Detail |
 |-----------|--------|
@@ -651,6 +656,23 @@ not be used as the ordinary-PT reference.
 `--spp`, `--depth`, `--photon-count`, `--photon-radius-scale`, `--photon-radius-exponent`, `--photon-camera-batch`, `--photon-camera-scatter-target` and `--photon-capacity` accept both `--spp 256` and `--spp=256`. A value given on the command
 line overrides the scene; otherwise the scene's values apply. An unknown argument aborts the
 start with exit code 2.
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | The capture was written, or the window was closed |
+| `1` | A frame, a wait or a load failed; the drain of a frame's continuation batches exceeded `HARMONIA_DRAIN_DEADLINE_S`; a resize could not be completed; a presentation error other than a resize was reported; a memory guard refused the load or the run. The device is brought to rest first, and a capture never exports a partial image |
+| `2` | A command-line error |
+| `3` | The host ran out of memory: a failed host allocation (`std::bad_alloc`) ends with one `host memory exhausted` ERROR line that names the available host commit and this exit code instead of terminating the process. `HARMONIA_FAIL_OVER_HOST_BUDGET=1` refuses such a load earlier with exit code 1 |
+
+The bounded waits of a run are environment variables of the shared library, each a finite number
+of seconds (anything else keeps the default and is warned once): `HARMONIA_DRAIN_DEADLINE_S`
+(default 60) bounds the drain of a frame's continuation batches, `HARMONIA_ONE_SHOT_TIMEOUT_S`
+(60) every one-shot submission, `HARMONIA_QUIESCE_TIMEOUT_S` (60) the device-quiescence retry
+and `HARMONIA_PIPELINE_CREATE_TIMEOUT_S` (1200, with margin over a cold driver JIT) one pipeline
+creation. The host-commit guard of a scene load (`HARMONIA_HOST_BUDGET_MIB`,
+`HARMONIA_HOST_COMMIT_FLOOR_MIB`, `HARMONIA_FAIL_OVER_HOST_BUDGET`) and the device-memory budget
+guard (`HARMONIA_BUDGET_GUARD_SCOPE`, `HARMONIA_FOREIGN_PRESSURE_WARN_MIB`) are documented in
+[Harmonia's README](https://github.com/McNopper/Harmonia/blob/main/README.md#memory-guards).
 
 The common flags parsed by Harmonia that matter for Hyperion:
 

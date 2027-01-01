@@ -11,6 +11,7 @@
 #include "harmonia/core/Barrier.hpp"
 #include "harmonia/core/Logger.hpp"
 #include "harmonia/renderer/CameraAssembly.hpp"
+#include "harmonia/vulkan_init/DeviceFault.hpp"
 #include "hyperion/ShaderPaths.hpp"
 
 namespace {
@@ -347,12 +348,11 @@ void hyperion::Application::record(VkCommandBuffer cmd, const harmonia::app::Ren
                                                                         m_scene.vertexBuffer(),
                                                                         m_scene.meshSceneVertexOffsets());
                     deformResult != VK_SUCCESS) {
-                    harmonia::core::Logger::error("Vertex deform failed: VkResult {}",
-                                                  static_cast<std::int32_t>(deformResult));
+                    latchRecordError("vertex_deform", deformResult);
                 }
             }
             if (const VkResult r = m_scene.updateTlas(deviceContext(), commandPool()); r != VK_SUCCESS) {
-                harmonia::core::Logger::error("TLAS update failed: VkResult {}", static_cast<std::int32_t>(r));
+                latchRecordError("tlas_update", r);
             }
             // A sequence capture restarts accumulation once per output frame
             // (in AppOffscreen) and owns that restart: with a shutter the time
@@ -373,7 +373,18 @@ void hyperion::Application::record(VkCommandBuffer cmd, const harmonia::app::Ren
 
     if (const VkResult r = m_pathTracer.render(cmd, m_scene, m_camera, hdrImage(), m_gNormal, m_gDepth, frameIndex());
         r != VK_SUCCESS) {
-        harmonia::core::Logger::error("hyperion::PathTracer render failed: VkResult {}", static_cast<std::int32_t>(r));
+        latchRecordError("path_tracer_render", r);
+    }
+}
+
+void hyperion::Application::latchRecordError(std::string_view operation, VkResult result) noexcept {
+    harmonia::core::Logger::error(
+        "hyperion::Application: {} failed: VkResult {} - failing the frame; no later frame is "
+        "recorded against this state",
+        operation,
+        static_cast<std::int32_t>(result));
+    if (m_recordError.latch(operation, result) && result == VK_ERROR_DEVICE_LOST) {
+        harmonia::vulkan_init::reportDeviceFault(deviceContext());
     }
 }
 
@@ -407,12 +418,15 @@ void hyperion::Application::transitionTargetsOnFirstUse(VkCommandBuffer cmd) noe
     m_targetsFirstUse = false;
 }
 
-void hyperion::Application::onResize(VkExtent2D extent) noexcept {
+bool hyperion::Application::onResize(VkExtent2D extent) noexcept {
+    // False stops the run (exit code 1): the path tracer would otherwise trace against
+    // G-buffers of the previous extent.
     if (!createGBuffers(extent)) {
-        return;
+        return false;
     }
     m_camera.setAspect(static_cast<float>(extent.width) / static_cast<float>(extent.height));
     m_pathTracer.onResize(extent);
+    return true;
 }
 
 bool hyperion::Application::onEvent(const SDL_Event& event) {

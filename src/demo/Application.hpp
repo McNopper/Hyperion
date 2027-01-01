@@ -7,9 +7,11 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "harmonia/app/App.hpp"
 #include "harmonia/app/IRenderer.hpp"
+#include "harmonia/core/ErrorLatch.hpp"
 #include "harmonia/core/Image.hpp"
 #include "harmonia/renderer/Camera.hpp"
 #include "harmonia/renderer/Pipeline.hpp"
@@ -58,7 +60,7 @@ class Application final : public harmonia::app::App,
 
     // harmonia::app::IRenderer
     void record(VkCommandBuffer cmd, const harmonia::app::RenderTarget& target) noexcept override;
-    void onResize(VkExtent2D extent) noexcept override;
+    bool onResize(VkExtent2D extent) noexcept override;
     [[nodiscard]] VkPipelineStageFlags2 outputStageMask() const noexcept override {
         return VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     }
@@ -71,6 +73,10 @@ class Application final : public harmonia::app::App,
     [[nodiscard]] VkResult recordContinuation(VkCommandBuffer cmd) noexcept override {
         return m_pathTracer.recordContinuation(cmd);
     }
+    /// The first frame failure latched by record() (a deform, TLAS-update or render
+    /// failure): the host reads it after record() and fails the frame instead of
+    /// submitting what was recorded against the failed state.
+    [[nodiscard]] VkResult captureDiagnosticError() const noexcept override { return m_recordError.firstError(); }
 
   protected:
     // harmonia::app::App hooks
@@ -97,6 +103,10 @@ class Application final : public harmonia::app::App,
     void placeBoundCamera();
     [[nodiscard]] VkResult setupSceneDescriptors();
     void transitionTargetsOnFirstUse(VkCommandBuffer cmd) noexcept;
+    /// Latch the first failure of the frame's preparation or recording (R3): the frame
+    /// fails through captureDiagnosticError() and no later frame is recorded against the
+    /// failed state. A device loss is reported with its forensics.
+    void latchRecordError(std::string_view operation, VkResult result) noexcept;
 
     DemoConfig m_demoConfig{};
     std::filesystem::path m_shaderDir;
@@ -123,6 +133,9 @@ class Application final : public harmonia::app::App,
     /// unload).
     std::optional<harmonia::scene::DeformPass> m_deformPass;
     bool m_animatedCaptureWarned = false; ///< one-time --output-without-sequence hint
+    /// The first failure of record() (vertex deform, TLAS update, path-tracer render),
+    /// kept for the rest of the run.
+    harmonia::core::ErrorLatch m_recordError;
 };
 } // namespace hyperion
 #endif // DEMO_APPLICATION_HPP
