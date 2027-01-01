@@ -1,6 +1,5 @@
 #include "demo/Application.hpp"
 
-#include <aether/format/SceneAnimator.hpp>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -272,12 +271,12 @@ bool hyperion::Application::buildCamera(const harmonia::scene::SceneLoader::Scen
 }
 
 void hyperion::Application::placeBoundCamera() {
-    if (!m_cameraNodeId || m_scene.attachedScene() == nullptr) {
+    if (!m_cameraNodeId) {
         return;
     }
-    const auto pose = aether::SceneAnimator::cameraPoseFromEvaluated(*m_scene.evaluatedScene());
+    const auto pose = m_scene.evaluatedCameraPose();
     if (!pose) {
-        return; // hand-built scene without a placement - keep the current view
+        return; // no attached source, or no placement (a hand-built scene) - keep the current view
     }
     m_camera = harmonia::renderer::Camera(harmonia::renderer::CameraAssembly::fromPose(m_camera.params(), *pose));
 }

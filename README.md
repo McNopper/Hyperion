@@ -562,13 +562,14 @@ gtest discovery files `build/tests/hyperion_*_tests_*_tests.cmake` and the `add_
   `SamplingPlan.Photon*` tests and the 3 `PhotonSourceMedia.*` tests) match `Sms|Photon`, so the
   filter keeps **29 gtest entries**: the 6 other unit tests, 17 module tests and the
   6 integration tests.
-- `CMakeLists.txt` adds the check entries with the label `analysis`: `test_tidy`, `test_arch` and
-  `test_docs_refs` in every checkout (their engines are vendored in `tools/`), `test_mermaid` where
+- `CMakeLists.txt` adds the check entries with the label `analysis`: `test_tidy`, `test_arch`,
+  `test_docs_refs`, `test_seams` and `test_check_seams` in every checkout (their engines are
+  vendored in `tools/`), `test_mermaid` where
   Node and the Mermaid install exist (`npm ci` in `tools/mermaid`), and `test_dead`
   only where the sibling repositories exist next to this one. None of them matches the filter.
-- `ctest -E "Sms|Photon"` is therefore **34 entries in a checkout with all five check entries**
-  (29 without `test_mermaid` and `test_dead`); `SamplingPlan` run directly adds the
-  2 `SamplingPlan.Photon*` tests, so the non-long selection has **36 or 31 unique tests**.
+- `ctest -E "Sms|Photon"` is therefore **36 entries in a checkout with all seven check entries**
+  (31 without `test_mermaid` and `test_dead`); `SamplingPlan` run directly adds the
+  2 `SamplingPlan.Photon*` tests, so the non-long selection has **38 or 33 unique tests**.
   `ctest -N -E "Sms|Photon"` lists a build exactly.
 - The run of 2027-01-01 passed the non-long selection with 0 failures, validation layers on.
   OpenPBR conformance of the shared BSDF runs on GPU in Harmonia's real-shader suites.
@@ -592,6 +593,7 @@ the sources; `ctest -L analysis` runs them alone.
 |-------|-------------|-----------------|
 | clang-tidy | `python tools/check_tidy.py` (ctest `test_tidy`) | Findings of the checks enabled in `.clang-tidy`, in parallel over the translation units of `build/compile_commands.json`; without `--jobs`, at most `min(cpu_count - 2, HARMONIA_CPU_THREADS)` processes (half of the machine, at most 8). Findings of the categories `clang-diagnostic`, `clang-analyzer` and `bugprone` fail the run; `modernize`, `performance` and `portability` findings are listed only. |
 | Architecture contract | `python tools/check_arch.py` (ctest `test_arch`) | Whether the include graph of `src/` matches [ARCHITECTURE.md](ARCHITECTURE.md). Registered in every checkout (the engine is vendored in `tools/`) and run by the CI lint job. |
+| Seam contract | `python tools/check_seams.py --repo .` (ctest `test_seams`) | Whether the include lines of the sources and the tests satisfy `tools/check_seams.toml` (no `aether/` include outside the one documented allow-list entry). Registered in every checkout and run by the CI lint job. |
 | Documentation references | `python tools/check_docs_refs.py . --strict` (ctest `test_docs_refs`) | A relative link or a backticked repository path in a Markdown file that resolves to no tracked file. Registered in every checkout and run by the CI lint job. |
 | Dead code | `python tools/check_dead.py` (ctest `test_dead`) | Headers that nobody includes, sources that are neither compiled nor referenced in a CMake file, and `FetchContent` declarations that are never used. The test is registered where the sibling checkouts exist next to the repository; a checkout without siblings skips it. |
 | Formatting | `cmake --build build --target format-check` | clang-format differences (`format` applies them). |
@@ -616,7 +618,7 @@ and on manual dispatch.
 
 | Job | Runner | Content |
 |-----|--------|---------|
-| `lint` | `ubuntu-latest` | Blocking, in this order: clang-format 22.1.3 in check mode over the C++ sources of `src/` and `tests/`; cppcheck over `src/` (no `error` severity allowed); ruff and bandit over `tools/`; the dependency advisory check (`Harmonia/tools/check_vcpkg_advisories.py vcpkg.json` after a checkout of Harmonia for this step: the pinned vcpkg closure against the OSV `vcpkg` ecosystem, fail-closed); the architecture gate (`python tools/check_arch.py --repo . --doc ARCHITECTURE.md`) and the documentation gate (`python tools/check_docs_refs.py . --strict`), the same commands as `test_arch` and `test_docs_refs` ([Static analysis](#static-analysis)); the Mermaid gate (`npm ci`, then `node check_mermaid.mjs ../..` in `tools/mermaid`: every Mermaid block of the tracked Markdown must parse and render with the pinned Mermaid 13); actionlint and yamllint over the workflows. |
+| `lint` | `ubuntu-latest` | Blocking, in this order: clang-format 22.1.3 in check mode over the C++ sources of `src/` and `tests/`; cppcheck over `src/` (no `error` severity allowed); ruff and bandit over `tools/`; the dependency advisory check (`Harmonia/tools/check_vcpkg_advisories.py vcpkg.json` after a checkout of Harmonia for this step: the pinned vcpkg closure against the OSV `vcpkg` ecosystem, fail-closed); the architecture gate (`python tools/check_arch.py --repo . --doc ARCHITECTURE.md`), the seam gate (`python tools/check_seams.py --repo .`) and the documentation gate (`python tools/check_docs_refs.py . --strict`), the same commands as `test_arch`, `test_seams` and `test_docs_refs` ([Static analysis](#static-analysis)); the Mermaid gate (`npm ci`, then `node check_mermaid.mjs ../..` in `tools/mermaid`: every Mermaid block of the tracked Markdown must parse and render with the pinned Mermaid 13); actionlint and yamllint over the workflows. |
 | `build` | `windows-latest` and `ubuntu-26.04` | Configures (clang-cl on Windows, g++ on Linux) and builds against the `main` branches of the sibling repositories; the two manifold-sampling development branches use the matching Harmonia branch. The test suites are not run: they need a GPU and stay a local activity. |
 
 A change to the Python or workflow files should pass the same lint commands locally before it

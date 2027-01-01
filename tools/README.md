@@ -20,7 +20,7 @@ fit into the test workflow is described in [README.md, Testing](../README.md#tes
 
 ## Repository checks
 
-The five scripts of this section are the repository checks that every repository of the family
+The six scripts of this section are the repository checks that every repository of the family
 carries; the tools specific to Hyperion follow after them.
 
 ### check_arch.py
@@ -115,6 +115,38 @@ case gets a line in `tools/check_dead.exceptions`:
 ```text
 <check> <path or name> <reason>
 ```
+
+### check_seams.py
+
+The seam gate (the same file in every repository of the family). A seam is an interface two
+parts of the family agree on; the gate turns the major seams (Harmonia's architecture plan,
+"Architecture seams") into include rules, so a seam is checked on every build instead of
+remembered. The rules live in the per-repository contract `tools/check_seams.toml` as
+`[[seam]]` tables (`name`, `scope`, `forbidden`, `allowed`, `permitted`); nothing is
+per-repository in the script. In this repository one rule holds, seam 1 (the scene description
+interface): a renderer consumes the engine's types and includes no header of the description
+library (`aether/`), in the sources and in the tests alike - the description's types reach
+Hyperion through Harmonia's headers. `ARCHITECTURE.md` states the same rule as
+`forbidden: aether` for `src/`. The contract carries one explicit, temporary allow-list entry:
+`tests/integration/test_capture_haze.cpp` parses the reference boxes and camera of a
+hand-written scene with Aether's parser until S2 gives it the engine's reader interface; the
+entry goes with S2.
+
+```powershell
+python tools/check_seams.py --repo .
+python tools/test_check_seams.py
+```
+
+| Line | Meaning |
+|------|---------|
+| `info  seam <name>: <n> files in scope` | The rule and the number of files it reads. |
+| `seam  <name>: <file>:<line>: #include "<path>"` | A finding: the file, its line and the include that breaks the rule. |
+| `check_seams: clean (<n> files, <n> rule(s))` | Every scanned file satisfies every rule. |
+| `check_seams: <n> finding(s) - …` | The run fails; fix the includer or move the code behind the seam. |
+
+Exit codes: `0` clean, `1` findings or a broken contract, `77` no contract or nothing scanned.
+`ctest` registers the script as `test_seams` and its receipts as `test_check_seams` (label
+`analysis`) in every checkout; the CI lint job runs the same command.
 
 ### check_tidy.py
 

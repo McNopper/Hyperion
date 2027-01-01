@@ -22,7 +22,9 @@ The rules:
 - An include may point downward only: the demo may include every other module, the renderer
   may include the scene and the vocabulary, and the scene may include the vocabulary. An
   include upward, or between two modules without an `allow` line, is a violation.
-- Includes of Harmonia, Aether, slang-math, SDL3, VMA and volk are external and always allowed.
+- Includes of Harmonia, slang-math, SDL3, VMA and volk are external and always allowed. An
+  include of an Aether header is a violation: the description's types reach Hyperion through
+  Harmonia's headers (seam 1).
 - Hyperion never depends on Theia. The two renderers are siblings; code that both of them need
   moves down into Harmonia. An include of a `theia/` path is a violation.
 - Files must not include each other in a cycle.
@@ -83,8 +85,8 @@ scan: src
 extensions: .hpp, .cpp
 exclude: build, _deps, .git
 unclassified: error
-external: SDL3, aether, harmonia, slang-math, vma, volk
-forbidden: theia
+external: SDL3, harmonia, slang-math, vma, volk
+forbidden: theia, aether
 quotes_relative: true
 repo_fallback: false
 cycles: true
@@ -120,9 +122,11 @@ contract the stack is, bottom first, `vocabulary`, `scene`, `renderer`, `host`; 
 are `hyperion` (the vocabulary), `hyperion/scene`, `hyperion/renderer` and `demo`; and the six
 `allow` lines permit exactly the downward edges. Hyperion-specific lines:
 
-- `external: SDL3, aether, harmonia, slang-math, vma, volk`: the include roots of other
+- `external: SDL3, harmonia, slang-math, vma, volk`: the include roots of other
   repositories and libraries. They are counted and reported, never violations.
-- `forbidden: theia`: an include whose path starts with `theia` is a violation.
+- `forbidden: theia, aether`: an include whose path starts with `theia` is a violation.
+  `forbidden: aether`: seam 1 - a renderer consumes the engine's types and includes no header of
+  the description library (`tools/check_seams.toml` states the same rule).
 - The namespace knobs are not set. Hyperion's classes live in `namespace hyperion` by
   convention; the check does not enforce it.
 
@@ -291,7 +295,8 @@ The diagram section between the two `check_arch` markers and the `arch` block ar
 machine-read parts of this document. Everything else is prose. How to change a contract, with
 the procedure and the `--derive` draft, is in [Harmonia's ARCHITECTURE.md][harmonia-change].
 Running the check, its output lines and its exit codes are described once, in
-[tools/README.md](tools/README.md).
+[tools/README.md](tools/README.md). The seam gate runs the same way:
+`python tools/check_seams.py --repo .`, with the rules in `tools/check_seams.toml`.
 
 [harmonia-change]: https://github.com/McNopper/Harmonia/blob/main/ARCHITECTURE.md#changing-the-contract
 
