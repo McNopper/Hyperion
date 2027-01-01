@@ -354,7 +354,7 @@ void hyperion::Application::record(VkCommandBuffer cmd, const harmonia::app::Ren
                 latchRecordError("tlas_update", r);
             }
             // A sequence capture restarts accumulation once per output frame
-            // (in AppOffscreen) and owns that restart: with a shutter the time
+            // (in RenderSession::captureOffscreen) and owns that restart: with a shutter the time
             // changes once per time-sample stratum (consecutive samples share
             // one instant via timeSampleOfFrame), and all accumulate.
             if (!sequenceCaptureActive()) {

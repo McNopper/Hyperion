@@ -5,7 +5,8 @@
 #include <string>
 
 #include "demo/Application.hpp"
-#include "harmonia/app/App.hpp"
+#include "harmonia/app/AppConfig.hpp"
+#include "harmonia/app/CliParser.hpp"
 #include "harmonia/core/HostMemoryBudget.hpp"
 #include "harmonia/core/Logger.hpp"
 
@@ -45,7 +46,7 @@ bool consumeFloatValue(int& index, int argc, char* const argv[], std::string_vie
 int main(int argc, char* const argv[]) {
     try {
         harmonia::core::Logger::setTag("HYPERION");
-        harmonia::app::App::Config config;
+        harmonia::app::AppConfig config;
         config.title = "Hyperion — Path Tracer";
         config.width = harmonia::app::AppConfig::kDemoWidth;
         config.height = harmonia::app::AppConfig::kDemoHeight;

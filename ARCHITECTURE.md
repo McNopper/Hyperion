@@ -263,6 +263,9 @@ its AABB is probed per sample in `photon_closesthit.slang`.
 `src/demo/Application.hpp` declares `class Application final : public harmonia::app::App,
 harmonia::app::IRenderer, harmonia::app::IFrameCompletion`. The interfaces are Harmonia's
 ([Static view of the interfaces][harmonia-interfaces]); Hyperion implements them as follows.
+`App` is the window host of a `RenderSession` - Harmonia's frame orchestration without a
+window - which it drives with this `Application` as the client, so the hooks below are the
+session's `ISessionClient` and no source of Hyperion names the session.
 
 | Interface member | Hyperion's implementation |
 |------------------|---------------------------|
