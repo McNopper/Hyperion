@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include "harmonia/GpuTypes.hpp"
 #include "harmonia/core/Buffer.hpp"
 #include "harmonia/core/CommandPool.hpp"
+#include "harmonia/core/EnvBounds.hpp"
 #include "harmonia/rt/AccelerationStructure.hpp"
 #include "harmonia/scene/Geometry.hpp"
 #include "harmonia/scene/ISceneBuilder.hpp"
@@ -41,6 +43,33 @@ static_assert(std::is_trivially_copyable_v<GpuInstance>);
 static_assert(sizeof(GpuInstance) == 32);
 
 namespace hyperion {
+
+/// A release/keep toggle of the scene build (`HYPERION_STATIC_HOST_MESH_DATA`,
+/// `HYPERION_STATIC_MESH_LOCAL_BUFFERS`): `0` or `keep` keeps what the default releases.
+/// Unset or empty input releases, silently; anything else releases too and is reported
+/// through valid == false, as `core/EnvBounds.hpp` reports its values.
+[[nodiscard]] harmonia::core::env_bounds::Parsed<bool> parseKeepToggle(const std::optional<std::string>& raw) noexcept;
+
+/// What `Scene::finishBuild` keeps of a static mesh after the TLAS build. By default nothing:
+/// the path tracer reads the scene-global vertex and index buffers, and every consumer of a
+/// mesh's own arrays ran inside `buildSceneBuffers`, before the BLAS builds.
+struct StaticBuildInputsPolicy {
+    /// `HYPERION_STATIC_HOST_MESH_DATA=0|keep`: keep the host vertex and index arrays.
+    bool keepHostData = false;
+    /// `HYPERION_STATIC_MESH_LOCAL_BUFFERS=0|keep`: keep the mesh-local GPU vertex and index
+    /// buffers (the BLAS build inputs).
+    bool keepMeshLocalBuffers = false;
+};
+
+/// Pure parser of the two variables.
+[[nodiscard]] StaticBuildInputsPolicy
+parseStaticBuildInputsPolicy(const std::optional<std::string>& hostMeshData,
+                             const std::optional<std::string>& meshLocalBuffers) noexcept;
+
+/// The policy as the two variables configure it, read once per process; a value that is
+/// neither `0` nor `keep` is reported once and releases.
+[[nodiscard]] const StaticBuildInputsPolicy& staticBuildInputsPolicy() noexcept;
+
 class Scene : public harmonia::scene::SceneBase {
   public:
     // addMaterial / addTexture / addInstance / addMesh / build are inherited concrete from SceneBase.

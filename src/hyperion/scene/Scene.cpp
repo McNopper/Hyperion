@@ -18,6 +18,7 @@
 
 #include "harmonia/GpuTypes.hpp"
 #include "harmonia/core/Buffer.hpp"
+#include "harmonia/core/Env.hpp"
 #include "harmonia/core/Logger.hpp"
 #include "harmonia/rt/TlasBuilder.hpp"
 #include "harmonia/scene/Geometry.hpp"
@@ -27,6 +28,43 @@
 #include "harmonia/scene_rt/TriangleMesh.hpp"
 
 namespace hyperion {
+
+harmonia::core::env_bounds::Parsed<bool> parseKeepToggle(const std::optional<std::string>& raw) noexcept {
+    if (!raw.has_value() || raw->empty()) {
+        return {.value = false, .valid = false};
+    }
+    if (*raw == "0" || *raw == "keep") {
+        return {.value = true, .valid = true};
+    }
+    return {.value = false, .valid = false};
+}
+
+StaticBuildInputsPolicy parseStaticBuildInputsPolicy(const std::optional<std::string>& hostMeshData,
+                                                     const std::optional<std::string>& meshLocalBuffers) noexcept {
+    return StaticBuildInputsPolicy{.keepHostData = parseKeepToggle(hostMeshData).value,
+                                   .keepMeshLocalBuffers = parseKeepToggle(meshLocalBuffers).value};
+}
+
+const StaticBuildInputsPolicy& staticBuildInputsPolicy() noexcept {
+    static const StaticBuildInputsPolicy cached = []() noexcept {
+        try {
+            const auto host = harmonia::core::getEnvString("HYPERION_STATIC_HOST_MESH_DATA");
+            const auto local = harmonia::core::getEnvString("HYPERION_STATIC_MESH_LOCAL_BUFFERS");
+            const auto report = [](const char* name, const std::optional<std::string>& raw) {
+                if (raw.has_value() && !raw->empty() && !parseKeepToggle(raw).valid) {
+                    harmonia::core::Logger::warn(
+                        "{}: '{}' is neither 0 nor keep - releasing (the default)", name, *raw);
+                }
+            };
+            report("HYPERION_STATIC_HOST_MESH_DATA", host);
+            report("HYPERION_STATIC_MESH_LOCAL_BUFFERS", local);
+            return parseStaticBuildInputsPolicy(host, local);
+        } catch (...) {
+            return StaticBuildInputsPolicy{}; // the environment could not be read: the default
+        }
+    }();
+    return cached;
+}
 
 std::unique_ptr<harmonia::scene::Geometry>
 hyperion::Scene::createTriangleMesh(const harmonia::DeviceContext& ctx,
@@ -45,8 +83,36 @@ VkResult hyperion::Scene::finishBuild(const harmonia::DeviceContext& ctx, const 
     // PERF3: animated scenes build their TLAS update-capable so the per-frame
     // path can refit in place; static scenes keep the plain fast-trace build.
     m_tlasUpdateCapable = hasAnimation();
-    return harmonia::scene_rt::buildTlas(
-        *this, ctx, pool, m_tlas, m_tlasAddress, harmonia::rt::TlasBuildOptions{.allowUpdate = m_tlasUpdateCapable});
+    if (const VkResult result =
+            harmonia::scene_rt::buildTlas(*this,
+                                          ctx,
+                                          pool,
+                                          m_tlas,
+                                          m_tlasAddress,
+                                          harmonia::rt::TlasBuildOptions{.allowUpdate = m_tlasUpdateCapable});
+        result != VK_SUCCESS) {
+        return result;
+    }
+
+    // The build inputs of a static mesh have no consumer after the TLAS: the path tracer
+    // reads the scene-global vertex and index buffers, and every consumer of a mesh's own
+    // arrays - the global buffers, the emissive inventory and the photon containment
+    // analysis of PhotonSources - ran inside buildSceneBuffers, before the BLAS builds.
+    // Release them as Theia does, to cut host commit and device memory; dynamic meshes
+    // keep theirs for refits. The two HYPERION_STATIC_* variables retain them
+    // (staticBuildInputsPolicy); object bounds stay cached either way.
+    const StaticBuildInputsPolicy& policy = staticBuildInputsPolicy();
+    for (auto& geometry : m_meshes) {
+        if (auto* mesh = dynamic_cast<harmonia::scene_rt::TriangleMesh*>(geometry.get())) {
+            if (!policy.keepMeshLocalBuffers) {
+                mesh->releaseStaticBuildInputs();
+            }
+            if (!policy.keepHostData) {
+                mesh->releaseStaticHostData();
+            }
+        }
+    }
+    return VK_SUCCESS;
 }
 
 VkResult hyperion::Scene::updateTlas(const harmonia::DeviceContext& ctx, const harmonia::core::CommandPool& pool) {

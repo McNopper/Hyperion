@@ -504,7 +504,11 @@ cmake --build build
 ```
 
 The preset in `CMakePresets.json` is equivalent when `VCPKG_ROOT` is set:
-`cmake --preset win`, then `cmake --build --preset win`.
+`cmake --preset win`, then `cmake --build --preset win`. The preset `win-shared` is `win` with
+a Ninja job pool of at most 8 compile jobs (`clang-cl` and `slangc`) and 2 link jobs, for a
+machine other people or agents build on: `cmake --preset win-shared`, then
+`cmake --build --preset win-shared` (the same `build` tree; the pools stay in its cache until
+`cmake --preset win -U CMAKE_JOB_POOLS -U CMAKE_JOB_POOL_COMPILE` removes them).
 
 Linux:
 
@@ -542,36 +546,37 @@ All suites use Google Test and need a GPU except the unit suite. Every test is r
 
 ```powershell
 ctest --test-dir build --output-on-failure   # all registered tests (runs slow Sms/Photon fixtures too!)
-ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (25 or 26 entries; see below)
+ctest --test-dir build -E "Sms|Photon" --output-on-failure   # non-long selection (see below)
 build/tests/hyperion_unit_tests.exe --gtest_filter=SamplingPlan.*   # the 5 SamplingPlan tests directly
 ```
 
 The slow `Sms`/`Photon` fixture families are **on demand only** (bug investigation or explicit owner
 request; owner policy 2026-12-19) and **never a release gate**; they are not executed for releases or
 default verification. The non-long selection is `ctest -E "Sms|Photon"` plus `SamplingPlan` run
-directly, and how many entries it has depends on the checkout. Counted on 2026-12-31 from the
+directly, and how many entries it has depends on the checkout. Counted on 2027-01-01 from the
 gtest discovery files `build/tests/hyperion_*_tests_*_tests.cmake` and the `add_test` lines of
 `CMakeLists.txt`:
 
-- The three gtest binaries register **60 entries = 5 unit + 49 module + 6 integration**. Of
-  these, 36 module tests and the 2 unit `SamplingPlan.Photon*` tests match `Sms|Photon`, so the
-  filter keeps **22 gtest entries**: the 3 other `SamplingPlan` tests, 13 module tests and the
+- The three gtest binaries register **70 entries = 11 unit + 53 module + 6 integration**. Of
+  these, 36 module tests and the 5 unit tests with `Photon` in their name (the 2
+  `SamplingPlan.Photon*` tests and the 3 `PhotonSourceMedia.*` tests) match `Sms|Photon`, so the
+  filter keeps **29 gtest entries**: the 6 other unit tests, 17 module tests and the
   6 integration tests.
 - `CMakeLists.txt` adds the check entries with the label `analysis`: `test_tidy`, `test_arch` and
   `test_docs_refs` in every checkout (their engines are vendored in `tools/`), `test_mermaid` where
   Node and the Mermaid install exist (`npm ci` in `tools/mermaid`), and `test_dead`
   only where the sibling repositories exist next to this one. None of them matches the filter.
-- `ctest -E "Sms|Photon"` is therefore **25 entries without `test_dead` and 26 with it**;
-  `SamplingPlan` run directly adds the 2 `SamplingPlan.Photon*` tests, so the non-long selection
-  has **27 or 28 unique tests**. `ctest -N -E "Sms|Photon"` lists a build exactly.
-- The v1.3.0-pre-alpha release run passed the non-long selection with 0 failures, validation
-  layers on ([RELEASE_NOTES.md](RELEASE_NOTES.md)). OpenPBR conformance of the shared BSDF runs
-  on GPU in Harmonia's real-shader suites.
+- `ctest -E "Sms|Photon"` is therefore **34 entries in a checkout with all five check entries**
+  (29 without `test_mermaid` and `test_dead`); `SamplingPlan` run directly adds the
+  2 `SamplingPlan.Photon*` tests, so the non-long selection has **36 or 31 unique tests**.
+  `ctest -N -E "Sms|Photon"` lists a build exactly.
+- The run of 2027-01-01 passed the non-long selection with 0 failures, validation layers on.
+  OpenPBR conformance of the shared BSDF runs on GPU in Harmonia's real-shader suites.
 
 | Executable | Sources | Covers |
 |------------|---------|--------|
-| `hyperion_unit_tests` | `tests/unit/test_sampling_plan.cpp` | The sample-count plan. Shared BSDF OpenPBR conformance runs on GPU in Harmonia's `harmonia_component_tests` (`OpenPbrConf_*`, `BsdfSamplerConsistency_*`, `AovLightPass_*`, `BumpTerminatorFixture.*`). |
-| `hyperion_module_tests` | `tests/module/` | Scene build (BLAS and TLAS for meshes, spheres and instances), animated TLAS refit, shader-binding-table compliance, frame sampling (the ray-generation shader writes only the current frame; the shared accumulation is the only history owner), the manifold-sampling scene reader and its end-to-end fixtures (`test_sms_scene.cpp`, `test_sms_frame.cpp`), and the frame fixtures of the photon path (`test_photon_frame.cpp`, 17 tests: photon on/off repeatability and finite output, mixed analytic and emissive sources with and without environment, lights and emitters classified against the scene media — an ambiguous one fails before capture — record overflow failing the frame closed, and interior transmission saturating like the shader). The `Sms*` and `*Photon*` fixtures are the on-demand families. |
+| `hyperion_unit_tests` | `tests/unit/` | The sample-count plan, the photon source-medium predicates, and the release/keep policy of the static build inputs (`HYPERION_STATIC_HOST_MESH_DATA`, `HYPERION_STATIC_MESH_LOCAL_BUFFERS`). Shared BSDF OpenPBR conformance runs on GPU in Harmonia's `harmonia_component_tests` (`OpenPbrConf_*`, `BsdfSamplerConsistency_*`, `AovLightPass_*`, `BumpTerminatorFixture.*`). |
+| `hyperion_module_tests` | `tests/module/` | Scene build (BLAS and TLAS for meshes, spheres and instances; a static mesh's host arrays and mesh-local buffers released after the build, a dynamic mesh's kept for refit, and the source-medium containment resolved before the release), animated TLAS refit, shader-binding-table compliance, frame sampling (the ray-generation shader writes only the current frame; the shared accumulation is the only history owner), the manifold-sampling scene reader and its end-to-end fixtures (`test_sms_scene.cpp`, `test_sms_frame.cpp`), and the frame fixtures of the photon path (`test_photon_frame.cpp`, 17 tests: photon on/off repeatability and finite output, mixed analytic and emissive sources with and without environment, lights and emitters classified against the scene media — an ambiguous one fails before capture — record overflow failing the frame closed, and interior transmission saturating like the shader). The `Sms*` and `*Photon*` fixtures are the on-demand families. |
 | `hyperion_integration_tests` | `tests/integration/` | A start-up smoke test, a Cornell-box render that must be non-black, capture distance-haze checks (`test_capture_haze.cpp`), and the capture sampling contract (sample budget, reproducibility per seed, refusal of a multi-sample capture without accumulation). |
 | `hyperion_diag` | `tests/diag/test_sdl_vulkan_init.cpp` | Not a test: a stand-alone program that initializes the Vulkan loader, SDL3, a hidden window, a Vulkan instance and a surface, and enumerates the physical devices, printing a `DIAG:` line for every step (`all steps passed` at the end). It locates a start-up crash without the renderer. |
 
@@ -585,7 +590,7 @@ the sources; `ctest -L analysis` runs them alone.
 
 | Check | Invocation | What it reports |
 |-------|-------------|-----------------|
-| clang-tidy | `python tools/check_tidy.py` (ctest `test_tidy`) | Findings of the checks enabled in `.clang-tidy`, in parallel over the translation units of `build/compile_commands.json`. Findings of the categories `clang-diagnostic`, `clang-analyzer` and `bugprone` fail the run; `modernize`, `performance` and `portability` findings are listed only. |
+| clang-tidy | `python tools/check_tidy.py` (ctest `test_tidy`) | Findings of the checks enabled in `.clang-tidy`, in parallel over the translation units of `build/compile_commands.json`; without `--jobs`, at most `min(cpu_count - 2, HARMONIA_CPU_THREADS)` processes (half of the machine, at most 8). Findings of the categories `clang-diagnostic`, `clang-analyzer` and `bugprone` fail the run; `modernize`, `performance` and `portability` findings are listed only. |
 | Architecture contract | `python tools/check_arch.py` (ctest `test_arch`) | Whether the include graph of `src/` matches [ARCHITECTURE.md](ARCHITECTURE.md). Registered in every checkout (the engine is vendored in `tools/`) and run by the CI lint job. |
 | Documentation references | `python tools/check_docs_refs.py . --strict` (ctest `test_docs_refs`) | A relative link or a backticked repository path in a Markdown file that resolves to no tracked file. Registered in every checkout and run by the CI lint job. |
 | Dead code | `python tools/check_dead.py` (ctest `test_dead`) | Headers that nobody includes, sources that are neither compiled nor referenced in a CMake file, and `FetchContent` declarations that are never used. The test is registered where the sibling checkouts exist next to the repository; a checkout without siblings skips it. |
@@ -673,6 +678,24 @@ creation. The host-commit guard of a scene load (`HARMONIA_HOST_BUDGET_MIB`,
 `HARMONIA_HOST_COMMIT_FLOOR_MIB`, `HARMONIA_FAIL_OVER_HOST_BUDGET`) and the device-memory budget
 guard (`HARMONIA_BUDGET_GUARD_SCOPE`, `HARMONIA_FOREIGN_PRESSURE_WARN_MIB`) are documented in
 [Harmonia's README](https://github.com/McNopper/Harmonia/blob/main/README.md#memory-guards).
+
+Two variables of Hyperion decide what the scene build keeps of a static mesh:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `HYPERION_STATIC_HOST_MESH_DATA` | release | After the TLAS build, the host vertex and index arrays of every static mesh are released, as Theia does: nothing reads them afterwards (the path tracer reads the scene-global vertex and index buffers, and the emissive inventory and the source-medium containment analysis of `PhotonSources` ran during the build, while the arrays existed). The object bounds stay cached. Measured on Playground scissorsmug: the private commit the process holds after the build drops from 7859 to 6710 MiB and its working set from 1785 to 1050 MiB; the peak during the load is unchanged (the release happens after the build). `0` or `keep` retains the arrays for host-side inspection; anything else releases and is reported once |
+| `HYPERION_STATIC_MESH_LOCAL_BUFFERS` | release | The mesh-local GPU vertex and index buffers (the BLAS build inputs) of a static mesh are released after the build too; the scene holds one copy of the geometry. Measured on Playground scissorsmug: 712 MiB fewer device bytes allocated (VMA `allocMiB` 5612 → 4899). `0` or `keep` retains them |
+
+Dynamic (deformed) meshes keep both for their in-place refits. Neither variable changes an image:
+the gallery of this README renders byte-identical with either setting.
+
+On a machine another person, process or agent works on, `HARMONIA_GPU_THROTTLE_PROFILE=shared`
+makes the process courteous (low GPU priority, the below-normal CPU class also for the window,
+the budget guard everywhere, the `memory pressure:` advisories and the thread cap); every
+explicit variable wins over it. The profile is documented in
+[Harmonia's README, Shared machine](https://github.com/McNopper/Harmonia/blob/main/README.md#shared-machine);
+the rule of [Producing a reference render](#producing-a-reference-render), one GPU job at a
+time, is unchanged by it.
 
 The common flags parsed by Harmonia that matter for Hyperion:
 

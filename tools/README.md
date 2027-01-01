@@ -131,7 +131,7 @@ python tools/check_tidy.py [--db PATH] [--jobs N]
 | Argument | Effect |
 |----------|--------|
 | `--db PATH` | Compile database. Default: `build/compile_commands.json`. |
-| `--jobs N` | Parallel clang-tidy processes. Default: CPU count minus 2, at least 4. |
+| `--jobs N` | Parallel clang-tidy processes. Default: `min(CPU count minus 2, HARMONIA_CPU_THREADS)`, the family's CPU headroom cap (half of the logical CPUs, at most 8; `HARMONIA_CPU_THREADS` overrides it with a whole number between 1 and 1024), so the lane leaves half of a shared machine to other work. |
 
 clang-tidy is resolved from the newest Visual Studio installation (through `vswhere`), with a
 fixed fallback path for the Visual Studio LLVM component; the script passes the clang-cl

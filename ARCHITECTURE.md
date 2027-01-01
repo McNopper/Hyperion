@@ -247,10 +247,12 @@ produced by Harmonia's `scene_rt`; Hyperion adds `createTriangleMesh()`, `addSph
 | acceleration structures | one BLAS per unique mesh (Harmonia `scene_rt`), one TLAS built in `finishBuild()` with the update flag only when the scene is animated |
 
 `updateTlas()` refits an animated scene and rebuilds a static one, following
-`scene_rt::updateTlas()`. Unlike Theia, Hyperion keeps the host copies of the meshes after the
-build: `PhotonSources` parity-casts lights and emitters against the host triangle arrays to
-classify whether a source lies inside a medium, and an emitter that overlaps only its AABB is
-probed per sample in `photon_closesthit.slang`.
+`scene_rt::updateTlas()`. `PhotonSources` parity-casts lights and emitters against the host triangle
+arrays to classify whether a source lies inside a medium; that analysis runs during the scene
+build, while the arrays exist, and `Scene::finishBuild` then releases the host arrays and the
+static mesh-local buffers as Theia does (`HYPERION_STATIC_HOST_MESH_DATA` and
+`HYPERION_STATIC_MESH_LOCAL_BUFFERS`, both `release` by default). An emitter that overlaps only
+its AABB is probed per sample in `photon_closesthit.slang`.
 
 ## The host wiring
 

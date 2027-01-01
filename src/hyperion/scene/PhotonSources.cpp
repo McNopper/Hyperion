@@ -26,7 +26,11 @@ struct MediumSurface {
     std::uint32_t instanceIndex = 0;
     std::uint32_t materialIndex = 0;
     harmonia::scene::Aabb worldBounds{};
-    const TriangleMesh* mesh = nullptr;
+    /// The mesh's object-space triangle arrays as they exist during the scene build: the
+    /// containment parity cast below runs inside `Scene::buildSceneBuffers`, before
+    /// `Scene::finishBuild` releases them (HYPERION_STATIC_HOST_MESH_DATA).
+    std::span<const harmonia::GpuVertex> vertices;
+    std::span<const std::uint32_t> indices;
     const Sphere* sphere = nullptr;
     Transform transform{};
     bool stableForSource = false;
@@ -119,8 +123,8 @@ Containment containsTriangleMesh(const MediumSurface& surface, const sm::float3&
     if (!insideAabb(surface.worldBounds, point)) {
         return Containment::Outside;
     }
-    const auto& vertices = surface.mesh->data().vertices;
-    const auto& indices = surface.mesh->data().indices;
+    const auto& vertices = surface.vertices;
+    const auto& indices = surface.indices;
     const sm::float3 direction = sm::normalize(sm::float3{1.0F, 0.381967F, 0.731049F});
     const sm::float4x4 matrix = surface.transform.matrix();
     std::vector<float> distances;
@@ -213,15 +217,25 @@ PhotonSourceMediaAnalysis analyzePhotonSourceMedia(const std::vector<std::unique
             continue;
         }
         const Geometry* geometry = meshes[instance.meshIndex].get();
+        const auto* triangleMesh = dynamic_cast<const TriangleMesh*>(geometry);
+        const auto* sphere = dynamic_cast<const Sphere*>(geometry);
+        // The arrays are taken here, during the build; the mesh may release them afterwards.
+        std::span<const harmonia::GpuVertex> vertices;
+        std::span<const std::uint32_t> indices;
+        if (triangleMesh != nullptr) {
+            vertices = triangleMesh->data().vertices;
+            indices = triangleMesh->data().indices;
+        }
         MediumSurface surface{.instanceIndex = static_cast<std::uint32_t>(i),
                               .materialIndex = instance.materialIndex,
                               .worldBounds =
                                   harmonia::scene::worldAabbFromInstance(geometry->objectAabb(), instance.transform),
+                              .vertices = vertices,
+                              .indices = indices,
+                              .sphere = sphere,
                               .transform = instance.transform,
                               .stableForSource = photonSourceMediumStable(materials[instance.materialIndex])};
-        surface.mesh = dynamic_cast<const TriangleMesh*>(geometry);
-        surface.sphere = dynamic_cast<const Sphere*>(geometry);
-        if (surface.mesh != nullptr || surface.sphere != nullptr) {
+        if (!surface.vertices.empty() || surface.sphere != nullptr) {
             media.push_back(surface);
         }
     }
