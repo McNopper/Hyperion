@@ -27,10 +27,10 @@
 #include <utility>
 #include <vector>
 
-#include "aether/format/SceneParser.hpp"
 #include "demo/Application.hpp"
 #include "harmonia/renderer/CameraAssembly.hpp"
 #include "harmonia/scene/SceneLoader.hpp"
+#include "harmonia/scene_reader/AetherSceneReader.hpp"
 
 namespace {
 
@@ -391,8 +391,11 @@ TEST(CaptureHaze, RaygenCompositeMatchesExactTransmittanceAndLeavesSkyUnchanged)
     std::ofstream(hazedScene1, std::ios::binary) << hazedText1;
     std::ofstream(hazedScene2, std::ios::binary) << hazedText2;
 
-    const auto desc = aether::SceneParser::parse(hazedScene1);
-    ASSERT_TRUE(desc.has_value()) << "SceneParser must parse haze scene";
+    // The scene is read through the engine's reader port (seam 1: no renderer includes a format
+    // library); the default reader is Aether's. The test has no Vulkan context, so the engine's
+    // loader is not an option here.
+    const auto desc = harmonia::scene_reader::aetherSceneReader().readScene(hazedScene1);
+    ASSERT_TRUE(desc.has_value()) << "the reader must parse the haze scene";
     ASSERT_TRUE(desc->camera.translation.has_value() && desc->camera.rotation.has_value());
     ASSERT_TRUE(desc->hazeDensity.has_value() && desc->hazeHeight.has_value());
     const double heightScale = *desc->hazeHeight;

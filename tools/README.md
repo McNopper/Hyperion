@@ -127,10 +127,9 @@ per-repository in the script. In this repository one rule holds, seam 1 (the sce
 interface): a renderer consumes the engine's types and includes no header of the description
 library (`aether/`), in the sources and in the tests alike - the description's types reach
 Hyperion through Harmonia's headers. `ARCHITECTURE.md` states the same rule as
-`forbidden: aether` for `src/`. The contract carries one explicit, temporary allow-list entry:
-`tests/integration/test_capture_haze.cpp` parses the reference boxes and camera of a
-hand-written scene with Aether's parser until S2 gives it the engine's reader interface; the
-entry goes with S2.
+`forbidden: aether` for `src/`. There is no allow-list entry: a file of the description is read
+through the engine's reader port (`harmonia::scene_reader`, `tests/integration/test_capture_haze.cpp`
+for example), never through a parser of the description library.
 
 ```powershell
 python tools/check_seams.py --repo .

@@ -466,8 +466,8 @@ if(PROJECT_IS_TOP_LEVEL)
         # rules of the family's seams (Harmonia PLAN.md, "Architecture
         # seams") into a per-repository check - here, that a renderer
         # includes no header of the description library (aether/): the
-        # description's types reach it through the engine's headers (the
-        # contract names one temporary allow-list entry, until S2).
+        # description's types reach it through the engine's headers and its
+        # files through the engine's reader port (no allow-list entry).
         # test_check_seams.py is the gate's self-test on synthetic trees
         # (CPU only, no build).
         add_test(NAME test_seams
