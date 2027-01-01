@@ -537,12 +537,16 @@ class UnsupportedPhotonFrameFixture : public PhotonFrameFixture {
 
         harmonia::scene::Material coated = harmonia::scene::Material::emissive({1.0F, 1.0F, 1.0F}, 1.0F);
         coated.coat(1.0F);
+        // NOLINTNEXTLINE(performance-move-const-arg) - addMaterial takes Material&& (false positive on a
+        // trivially-copyable type)
         const std::uint32_t coatedMaterial = scene.addMaterial(std::move(coated));
         transform.translation = {-1.0F, 0.0F, 0.0F};
         ASSERT_NE(scene.addInstance(sphere, transform, coatedMaterial), std::numeric_limits<std::uint32_t>::max());
 
         harmonia::scene::Material mappedCoat = harmonia::scene::Material::emissive({1.0F, 1.0F, 1.0F}, 1.0F);
         mappedCoat.setTextureIndex(8U, textureIndex); // scalar coat_weight stays zero; the map is authoritative
+        // NOLINTNEXTLINE(performance-move-const-arg) - addMaterial takes Material&& (false positive on a
+        // trivially-copyable type)
         const std::uint32_t mappedCoatMaterial = scene.addMaterial(std::move(mappedCoat));
         transform.translation = {-1.0F, 0.0F, 0.5F};
         ASSERT_NE(scene.addInstance(sphere, transform, mappedCoatMaterial), std::numeric_limits<std::uint32_t>::max());

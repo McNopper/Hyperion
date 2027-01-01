@@ -209,15 +209,14 @@ computeHits(const std::vector<sm::float3>& dirs, const sm::float3& origin, const
 // misses all geometry and gets primaryT == kInf on all samples.
 std::vector<int> interiorSkyPixels(const std::vector<HitInfo>& hits) {
     std::vector<int> sky;
-    for (int y = 0; y < static_cast<int>(kHeight); ++y) {
-        for (int x = 0; x < static_cast<int>(kWidth); ++x) {
+    for (int y = 0; std::cmp_less(y, kHeight); ++y) {
+        for (int x = 0; std::cmp_less(x, kWidth); ++x) {
             bool allMiss = true;
             for (int dy = -3; dy <= 3 && allMiss; ++dy) {
                 for (int dx = -3; dx <= 3; ++dx) {
                     const int nx = x + dx;
                     const int ny = y + dy;
-                    const bool inBounds =
-                        nx >= 0 && nx < static_cast<int>(kWidth) && ny >= 0 && ny < static_cast<int>(kHeight);
+                    const bool inBounds = nx >= 0 && std::cmp_less(nx, kWidth) && ny >= 0 && std::cmp_less(ny, kHeight);
                     const int idx = inBounds ? ny * static_cast<int>(kWidth) + nx : -1;
                     if (idx < 0 || hits[static_cast<std::size_t>(idx)].boxIndex >= 0) {
                         allMiss = false;
@@ -260,7 +259,7 @@ std::vector<int> interiorPatch(int boxIdx,
         for (int dx = -2; dx <= 2; ++dx) {
             const int x = cx + dx;
             const int y = cy + dy;
-            if (x < 0 || x >= static_cast<int>(kWidth) || y < 0 || y >= static_cast<int>(kHeight)) {
+            if (x < 0 || std::cmp_greater_equal(x, kWidth) || y < 0 || std::cmp_greater_equal(y, kHeight)) {
                 continue;
             }
             const int idx = y * static_cast<int>(kWidth) + x;
@@ -310,8 +309,8 @@ CaptureImage runCapture(const std::filesystem::path& sceneFile,
     }
 
     OIIO::ImageBuf image(outputFile.string());
-    if (!image.read() || image.spec().width != static_cast<int>(kWidth) ||
-        image.spec().height != static_cast<int>(kHeight)) {
+    if (!image.read() || std::cmp_not_equal(image.spec().width, kWidth) ||
+        std::cmp_not_equal(image.spec().height, kHeight)) {
         result.exitCode = 2;
         return result;
     }
